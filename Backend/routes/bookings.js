@@ -7,9 +7,15 @@ const { logAudit } = require("../utils/audit");
 const { bookingLimiter } = require("../middleware/rateLimiter");
 const { nextSequence } = require("../models/Counter");
 const { getConfig } = require("../models/PlatformConfig");
-const { getPricingContext, parseSlotDateTime } = require("../utils/pricing");
+const { getPricingContext } = require("../utils/pricing");
+const { releaseExpiredReservations } = require("../utils/bookingExpiry");
+const { resolveRevenueShare } = require("../utils/settlement");
+const Waitlist = require("../models/Waitlist");
 
+const { operateQuery, viewQuery, idsWhere, uniquePin } = require("../utils/stationAccess");
 const router = express.Router();
+const { portLabel } = require("../utils/chargerPorts");
+const { refundBookingPayment } = require("../utils/refunds");
 
 // ── Helper: generate next global invoice number ──────────────
 
@@ -59,6 +65,10 @@ router.get("/", verifyToken, async (req, res) => {
   try {
     let query = {};
     if (req.user.role === "User") query.userId = req.user.id;
+    // A manager (or owner) only ever sees bookings at stations they run or own, never the whole platform.
+    else if (req.user.role === "Station Manager") {
+      query.stationId = { $in: await idsWhere(viewQuery(req.user.id)) };
+    }
     const bookings = await Booking.find(query)
       .populate("userId", "name email")
       .populate("stationId", "name address")
@@ -72,6 +82,13 @@ router.get("/", verifyToken, async (req, res) => {
 // POST /api/bookings
 router.post("/", verifyToken, bookingLimiter, async (req, res) => {
   try {
+    // Release any of THIS station's chargers stuck "Reserved" behind an
+    // expired unpaid hold before we check availability — otherwise a
+    // stale reservation from someone who abandoned payment 20 minutes ago
+    // would wrongly block a new booking from ever succeeding on that
+    // charger.
+    await releaseExpiredReservations();
+
     const existing = await Booking.findOne({ userId: req.user.id, status: "Upcoming" });
     if (existing) return res.status(400).json({ error: "You already have an active booking" });
 
@@ -120,11 +137,15 @@ router.post("/", verifyToken, bookingLimiter, async (req, res) => {
 
     // Revenue split, snapshotted now — see models/Booking.js for why this
     // isn't recomputed later from (possibly since-changed) config.
+    // The RATE comes from this station's own active revenue-share
+    // agreement when one exists, falling back to the platform-wide
+    // default otherwise (see utils/settlement.js resolveRevenueShare).
     const networkTypeAtBooking = station.networkType;
     let partnerCommission = 0, partnerPayout = 0;
     if (networkTypeAtBooking === "Partner") {
+      const share = await resolveRevenueShare(station._id);
       const energyRevenue = parseFloat((energyKwh * costPerKwh).toFixed(2));
-      partnerCommission = parseFloat((energyRevenue * cfg.partnerCommissionPct).toFixed(2));
+      partnerCommission = parseFloat((energyRevenue * share.chargewayPct).toFixed(2));
       partnerPayout = parseFloat((energyRevenue - partnerCommission).toFixed(2));
     }
 
@@ -135,14 +156,17 @@ router.post("/", verifyToken, bookingLimiter, async (req, res) => {
     // two people who both read "Available" a moment apart could otherwise
     // both book the same charger.
     const claimed = await Station.findOneAndUpdate(
-      { _id: req.body.stationId, "chargers.id": req.body.chargerId, "chargers.status": "Available" },
+      { _id: req.body.stationId, chargers: { $elemMatch: { id: req.body.chargerId, status: "Available" } } },
+      // $elemMatch: both conditions must hold on the SAME charger. Without it,
+      // "charger 2 exists" and "some charger is Available" could match different
+      // chargers, letting a busy charger be claimed and the wrong one marked Reserved.
       { $set: { "chargers.$.status": "Reserved" } }
     );
-    if (!claimed) return res.status(409).json({ error: `Charger #${req.body.chargerId} was just booked by someone else. Please pick another.` });
+    if (!claimed) return res.status(409).json({ error: `${portLabel(charger)} was just booked by someone else. Please pick another.` });
 
     // Uber/Rapido-style 4-digit check-in PIN — read aloud or typed in by
     // station staff to confirm the rider actually showed up.
-    const checkInOtp = String(Math.floor(1000 + Math.random() * 9000));
+    const checkInOtp = await uniquePin(Booking, station._id);
 
     let booking;
     try {
@@ -150,6 +174,9 @@ router.post("/", verifyToken, bookingLimiter, async (req, res) => {
         stationId: req.body.stationId,
         stationName: station.name,
         chargerId: req.body.chargerId,
+        chargerLabel: portLabel(charger),
+        businessModelAtBooking: station.businessModel || (station.networkType === "Partner" ? "independent" : "owned"),
+        connectorType: charger.connectorType,
         vehicleNumber: req.body.vehicleNumber,
         timeSlot: req.body.timeSlot,
         date: req.body.date,
@@ -158,6 +185,10 @@ router.post("/", verifyToken, bookingLimiter, async (req, res) => {
         paymentMethod, checkInOtp,
         energyKwh, costPerKwh, platformFee, priceAdjustment, totalCost,
         networkTypeAtBooking, partnerCommission, partnerPayout,
+        // 15 minutes to complete UPI payment before this reservation is
+        // released automatically — see utils/bookingExpiry.js. Cash
+        // bookings never expire this way; there's nothing to pay online.
+        paymentDeadline: paymentMethod === "UPI" ? new Date(Date.now() + 15 * 60 * 1000) : null,
       });
       await booking.save();
     } catch (bookingErr) {
@@ -172,6 +203,14 @@ router.post("/", verifyToken, bookingLimiter, async (req, res) => {
 
     await createNotification(req.user.id, "booking_confirmed",
       `Your charging slot at ${station.name} is confirmed for ${booking.timeSlot}. Check-in code: ${checkInOtp}.`, booking._id);
+
+    // If this rider was waitlisted for this station, the wait is over —
+    // stop tracking that entry so they don't keep counting toward queue
+    // position or getting further "a charger opened up" notifications.
+    await Waitlist.updateMany(
+      { stationId: req.body.stationId, userId: req.user.id, status: { $in: ["Waiting", "Notified"] } },
+      { status: "Booked" }
+    );
 
     res.status(201).json({ booking });
   } catch (err) {
@@ -194,38 +233,33 @@ router.put("/verify-checkin", verifyToken, requireRole("Admin", "Station Manager
     if (!otp && !bookingId) return res.status(400).json({ error: "Provide a check-in code." });
 
     const query = { status: "Upcoming", checkedIn: false };
+    // A manager can only check riders in at stations THEY run. The code is looked up inside those stations only:
+    // PINs are 4 digits, so the same code can easily exist at another station, and matching it
+    // platform-wide used to pick the wrong booking and reject a perfectly valid PIN.
+    if (req.user.role === "Station Manager") query.stationId = { $in: await idsWhere(operateQuery(req.user.id)) };
     if (bookingId) query._id = bookingId;
     else query.checkInOtp = String(otp).trim();
 
-    const booking = await Booking.findOne(query).populate("stationId", "name managerId");
-    if (!booking) return res.status(404).json({ error: "No matching upcoming booking found. Check the code and try again." });
-
-    if (req.user.role === "Station Manager" && String(booking.stationId?.managerId) !== String(req.user.id)) {
-      return res.status(403).json({ error: "This booking isn't for your station." });
+    const matches = await Booking.find(query).populate("stationId", "name managerId").limit(5);
+    if (matches.length === 0) {
+      const base = { status: "Upcoming" };
+      if (bookingId) base._id = bookingId; else base.checkInOtp = String(otp).trim();
+      const other = await Booking.findOne({ ...base, checkedIn: true });
+      if (other) return res.status(409).json({ error: "That rider is already checked in." });
+      return res.status(404).json({ error: req.user.role === "Station Manager"
+        ? "No waiting booking at your stations has this code. Check the code, and that the rider booked at your station."
+        : "No matching upcoming booking found. Check the code and try again." });
+    }
+    if (matches.length > 1) return res.status(409).json({ error: "Two waiting bookings at your stations share this code (an older booking). Ask the rider to cancel and rebook, or contact Admin." });
+    const booking = matches[0];
+    if (booking.paymentMethod === "UPI" && booking.paymentStatus !== "paid") {
+      return res.status(402).json({ error: "This booking is not paid yet (UPI payment pending). Ask the rider to complete payment, or switch it to cash.", code: "UNPAID" });
     }
 
     const now = new Date();
     booking.checkedIn = true;
     booking.checkedInAt = now;
     booking.chargingStartedAt = now;
-
-    // Late arrival fee — a booking claims a specific charger for a
-    // specific slot; showing up late means that charger sat reserved and
-    // idle when someone else could've used it. Grace period first, then
-    // a nominal per-minute fine, computed once here and folded into the
-    // final total — never recomputed later from (possibly since-changed)
-    // config, same principle as every other pricing field on this model.
-    const slotStart = parseSlotDateTime(booking.date, booking.timeSlot);
-    if (slotStart) {
-      const cfg = await getConfig();
-      const minutesLate = Math.max(0, Math.floor((now - slotStart) / 60000) - cfg.lateGraceMinutes);
-      if (minutesLate > 0) {
-        booking.minutesLate = minutesLate;
-        booking.lateFee = Math.round(minutesLate * cfg.lateFeePerMinute);
-        booking.totalCost = parseFloat((booking.totalCost + booking.lateFee).toFixed(2));
-      }
-    }
-
     await booking.save();
 
     // Charger moves from Reserved to actually Charging only now.
@@ -234,11 +268,10 @@ router.put("/verify-checkin", verifyToken, requireRole("Admin", "Station Manager
       { $set: { "chargers.$.status": "Charging" } }
     );
 
-    const lateNote = booking.lateFee > 0 ? ` A late fee of ₹${booking.lateFee} (${booking.minutesLate} min past your slot) has been added to your total.` : "";
     await createNotification(booking.userId, "charging_started",
-      `You're checked in at ${booking.stationId?.name || booking.stationName} — charging has started.${lateNote}`, booking._id);
+      `You're checked in at ${booking.stationId?.name || booking.stationName} — charging has started.`, booking._id);
 
-    res.json({ booking, message: `Verified — charging started for ${booking.vehicleNumber || "rider"} at charger #${booking.chargerId}.${lateNote}` });
+    res.json({ booking, message: `Verified — charging started for ${booking.vehicleNumber || "rider"} at ${booking.chargerLabel || `charger #${booking.chargerId}`}.` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -249,6 +282,15 @@ router.put("/:id/cancel", verifyToken, async (req, res) => {
   try {
     const booking = await Booking.findOne({ _id: req.params.id, userId: req.user.id });
     if (!booking) return res.status(404).json({ error: "Booking not found" });
+    // State machine: only a reservation that hasn't started charging can be
+    // cancelled. A finished booking can't be re-cancelled (and refunded), and
+    // a running session is ended with End Session, which bills what was used.
+    if (booking.status !== "Upcoming") {
+      return res.status(409).json({ error: `This booking is already ${String(booking.status).toLowerCase()} and can't be cancelled.`, code: "NOT_CANCELLABLE" });
+    }
+    if (booking.chargingStartedAt) {
+      return res.status(409).json({ error: "Charging has already started. Use End Session to stop — you'll only pay for the energy delivered.", code: "SESSION_STARTED" });
+    }
     booking.status = "Cancelled";
 
     // Refund a completed payment via Razorpay before releasing the charger.
@@ -257,25 +299,9 @@ router.put("/:id/cancel", verifyToken, async (req, res) => {
     // failed refund is logged for support to follow up on manually.
     let refundIssued = false;
     if (booking.paymentStatus === "paid") {
-      try {
-        const Transaction = require("../models/Transaction");
-        const origTxn = await Transaction.findOne({ bookingId: booking._id, type: "booking_payment", status: "success" }).sort({ createdAt: -1 });
-        const keyId = process.env.RAZORPAY_KEY_ID, keySecret = process.env.RAZORPAY_KEY_SECRET;
-        if (origTxn?.razorpayPaymentId && keyId && keySecret) {
-          const Razorpay = require("razorpay");
-          const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
-          await razorpay.payments.refund(origTxn.razorpayPaymentId, { amount: Math.round(booking.totalCost * 100) });
-          await Transaction.create({
-            userId: req.user.id, type: "refund", amount: booking.totalCost, status: "success",
-            razorpayPaymentId: origTxn.razorpayPaymentId, bookingId: booking._id,
-            note: `Refund for cancelled booking at ${booking.stationName || "station"}`,
-          });
-          booking.paymentStatus = "refunded";
-          refundIssued = true;
-        }
-      } catch (refundErr) {
-        require("../utils/logger").error({ refundErr }, "Refund failed for cancelled booking");
-      }
+      const r = await refundBookingPayment({ booking, amount: booking.totalCost, userId: req.user.id, note: `Refund for cancelled booking at ${booking.stationName || "station"}` });
+      if (r.issued) { booking.paymentStatus = "refunded"; refundIssued = true; }
+      else if (r.reason === "razorpay_error") booking.refundDue = r.amount;   // support follows this up
     }
 
     await booking.save();
@@ -296,6 +322,76 @@ router.put("/:id/cancel", verifyToken, async (req, res) => {
   }
 });
 
+// PUT /api/bookings/:id/end-session   (the rider stops a running session)
+// This is NOT a cancellation: the rider received energy, so the booking is
+// Completed and billed pro-rata for what was delivered, by the same rule the
+// live screen shows (booked energy × elapsed ÷ booked duration). Anything paid
+// online beyond that is refunded. No penalty and no fee for stopping early.
+router.put("/:id/end-session", verifyToken, async (req, res) => {
+  try {
+    const booking = await Booking.findOne({ _id: req.params.id, userId: req.user.id });
+    if (!booking) return res.status(404).json({ error: "Booking not found" });
+    if (booking.status !== "Upcoming" || !booking.chargingStartedAt) {
+      return res.status(409).json({ error: booking.status === "Upcoming" ? "Charging hasn't started yet — cancel the booking instead." : `This booking is already ${String(booking.status).toLowerCase()}.`, code: "NOT_ACTIVE" });
+    }
+
+    const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    const durationMs = Math.max(1, (booking.duration || 1) * 60000);
+    const progress = Math.min(1, Math.max(0, (Date.now() - new Date(booking.chargingStartedAt).getTime()) / durationMs));
+
+    const originalTotal = booking.totalCost, originalEnergy = booking.energyKwh;
+    const newEnergy = r2(originalEnergy * progress);
+    const newTotal  = r2(originalTotal * progress);
+    const refundAmt = r2(originalTotal - newTotal);
+
+    if (progress < 1) {
+      booking.endedEarly = true;
+      booking.endedEarlyAt = new Date();
+      booking.originalEnergyKwh = originalEnergy;
+      booking.originalTotalCost = originalTotal;
+      booking.energyKwh = newEnergy;
+      booking.platformFee = r2((booking.platformFee || 0) * progress);
+      booking.totalCost = newTotal;
+      // Partner settlement follows the energy actually delivered.
+      booking.partnerCommission = r2((booking.partnerCommission || 0) * progress);
+      booking.partnerPayout = r2((booking.partnerPayout || 0) * progress);
+    }
+
+    if (!booking.invoiceNo) booking.invoiceNo = await generateInvoiceNo();
+    booking.status = "Completed";
+    booking.completedAt = new Date();
+
+    const Transaction = require("../models/Transaction");
+    let refunded = 0, cashCollected = false;
+    if (booking.paymentStatus === "paid" && refundAmt >= 1) {
+      const r = await refundBookingPayment({ booking, amount: refundAmt, userId: req.user.id, note: `Refund for the unused part of an ended session at ${booking.stationName || "station"}` });
+      if (r.issued) refunded = r.amount; else booking.refundDue = refundAmt;
+    } else if (booking.paymentMethod === "Cash" && booking.paymentStatus !== "paid") {
+      booking.paymentStatus = "paid";   // cash is settled for the (reduced) amount
+      cashCollected = true;
+    }
+    await booking.save();
+
+    if (cashCollected && newTotal > 0) {
+      await Transaction.create({ userId: booking.userId, type: "booking_payment", amount: newTotal, status: "success", paymentMethod: "Cash", bookingId: booking._id, note: `Cash due for an ended session at ${booking.stationName || "station"}` });
+    }
+    await Station.findOneAndUpdate(
+      { _id: booking.stationId, "chargers.id": booking.chargerId },
+      { $set: { "chargers.$.status": "Available" } }
+    );
+
+    await createNotification(req.user.id, "session_complete",
+      progress < 1
+        ? `You ended your session at ${booking.stationName} early. Billed for ${newEnergy} kWh: ₹${newTotal}.${refunded ? ` ₹${refunded} of your payment is being refunded.` : booking.refundDue ? ` ₹${booking.refundDue} will be refunded by our team.` : ""}`
+        : `Your charging session at ${booking.stationName} is complete — ${booking.energyKwh} kWh delivered.`,
+      booking._id);
+
+    res.json({ booking, billedKwh: newEnergy, billedTotal: newTotal, refunded, refundDue: booking.refundDue || 0, endedEarly: progress < 1 });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // PUT /api/bookings/:id/complete
 // When booking is marked complete → auto-assign a global invoice number,
 // and actually apply the charge to the rider's saved vehicle battery
@@ -307,11 +403,28 @@ router.put("/:id/complete", verifyToken, requireRole("Admin", "Station Manager")
     const booking = await Booking.findById(req.params.id);
     if (!booking) return res.status(404).json({ error: "Booking not found" });
 
+    // A manager may only complete sessions at a station they run.
+    if (req.user.role === "Station Manager") {
+      const stn = await Station.findById(booking.stationId).select("managerId");
+      if (!stn || String(stn.managerId) !== String(req.user.id)) {
+        return res.status(403).json({ error: "You can only complete sessions at your own stations." });
+      }
+    }
+    // Only a session that was actually started (rider's PIN verified) can be
+    // completed — otherwise nothing was delivered and cash would be "collected" for it.
+    if (booking.status !== "Upcoming") {
+      return res.status(409).json({ error: `This booking is already ${String(booking.status).toLowerCase()}.`, code: "NOT_ACTIVE" });
+    }
+    if (!booking.chargingStartedAt) {
+      return res.status(409).json({ error: "Verify the rider's check-in PIN first — charging hasn't started for this booking.", code: "NOT_STARTED" });
+    }
+
     // Only assign invoiceNo if not already assigned
     if (!booking.invoiceNo) {
       booking.invoiceNo = await generateInvoiceNo();
     }
     booking.status = "Completed";
+    booking.completedAt = new Date();
 
     // Cash bookings are unpaid until the rider actually pays at the
     // station — completing the session is the natural point that happens,
@@ -338,24 +451,8 @@ router.put("/:id/complete", verifyToken, requireRole("Admin", "Station Manager")
       { $set: { "chargers.$.status": "Available" } }
     );
 
-    // Apply the charge to the rider's vehicle battery level — update both
-    // the primary `car` (if it's the one that was charged) and the matching
-    // entry in the `cars` list, since both are kept in sync elsewhere.
-    if (booking.targetBattery != null) {
-      const User = require("../models/User");
-      const user = await User.findById(booking.userId);
-      if (user) {
-        if (user.car && (user.car.vehicleNumber === booking.vehicleNumber || !booking.vehicleNumber)) {
-          user.car.battery = booking.targetBattery;
-        }
-        const carInList = user.cars?.find(v => v.vehicleNumber === booking.vehicleNumber);
-        if (carInList) carInList.battery = booking.targetBattery;
-        await user.save();
-      }
-    }
-
     await createNotification(booking.userId, "session_complete",
-      `Your charging session at ${booking.stationName} is complete. Battery is now ${booking.targetBattery ?? "—"}%.`,
+      `Your charging session at ${booking.stationName} is complete — ${booking.energyKwh} kWh delivered.`,
       booking._id);
     await logAudit({ actor: req.user, action: "booking.complete", targetType: "Booking", targetId: booking._id, details: `Completed booking at ${booking.stationName}` });
 

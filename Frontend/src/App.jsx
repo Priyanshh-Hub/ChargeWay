@@ -15,9 +15,11 @@ import { Spinner }        from './components/ui/index';
 // ── Auth (kept eager — needed immediately on first load, before login) ──
 import Login    from './components/auth/Login';
 import Register from './components/auth/Register';
+import AcceptInvite from './components/auth/AcceptInvite';
 import Home     from './components/marketing/Home';
 import About    from './components/marketing/About';
 import Contact  from './components/marketing/Contact';
+import Partner  from './components/marketing/Partner';
 
 // ── Animations ───────────────────────────────────────────────
 import WelcomeAnimation from './animations/WelcomeAnimation';
@@ -41,12 +43,28 @@ const StationLayout = lazy(() => import('./components/stations/StationLayout'));
 
 // ── Manager ──────────────────────────────────────────────────
 const ManagerDashboard = lazy(() => import('./components/manager/ManagerDashboard'));
+const Franchise = lazy(() => import('./components/marketing/Franchise'));
+const FindChargers = lazy(() => import('./components/marketing/FindChargers'));
+const HowToCharge = lazy(() => import('./components/marketing/HowToCharge'));
+const SetUpCharger = lazy(() => import('./components/marketing/SetUpCharger'));
+const Legal = lazy(() => import('./components/marketing/Legal'));
+const BlogIndex = lazy(() => import('./components/marketing/Blog').then(m => ({ default: m.BlogIndex })));
+const BlogPost = lazy(() => import('./components/marketing/Blog').then(m => ({ default: m.BlogPost })));
+const PartnerHome = lazy(() => import('./components/partner/PartnerDashboards'));
 const ManagerAnalytics = lazy(() => import('./components/manager/ManagerAnalytics'));
 
 // ── Admin ────────────────────────────────────────────────────
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard'));
 const AdminUsers     = lazy(() => import('./components/admin/AdminUsers'));
 const AdminStations  = lazy(() => import('./components/admin/AdminStations'));
+const AdminFranchiseLeads = lazy(() => import('./components/admin/AdminFranchiseLeads'));
+const AdminAuditLog = lazy(() => import('./components/admin/AdminAuditLog'));
+const AdminSettlements = lazy(() => import('./components/admin/AdminSettlements'));
+const ManagerPlans = lazy(() => import('./components/manager/ManagerPlans'));
+const Pricing = lazy(() => import('./components/marketing/Pricing'));
+const AdminFleetPlans = lazy(() => import('./components/admin/AdminFleetPlans'));
+const AdminAgreements = lazy(() => import('./components/admin/AdminAgreements'));
+const FleetOptimizer = lazy(() => import('./components/manager/FleetOptimizer'));
 const AdminPlatformSettings = lazy(() => import('./components/admin/AdminPlatformSettings'));
 const AnalyticsView  = lazy(() => import('./components/admin/AnalyticsView'));
 
@@ -69,6 +87,13 @@ const VIEW_TO_PATH = {
   analytics:     "/analytics",
   adminUsers:    "/admin/users",
   adminStations: "/admin/stations",
+  franchiseLeads: "/admin/franchise-leads",
+  auditLog: "/admin/audit-log",
+  settlements: "/admin/settlements",
+  agreements: "/admin/agreements",
+  fleetPlans: "/admin/fleet-plans",
+  fleetOptimizer: "/fleet-optimizer",
+  plans: "/plans",
   platformSettings: "/admin/platform-settings",
 };
 
@@ -193,11 +218,37 @@ function AppRoutes() {
     navigate("/dashboard", { replace: true });
   };
 
+  // The rider's active booking is server state. Loading it here (on login,
+  // refresh, and every navigation) means "Get Directions", the one-active-
+  // booking rule and Cancel keep working after a refresh, a new login, or a
+  // booking that was completed/expired/checked-in elsewhere.
+  const refreshActiveBooking = useCallback(async () => {
+    if (currentUserRef.current?.role !== "User") return;
+    const res = await api.get("/bookings");
+    if (res.ok) setActiveBooking((res.data.bookings || []).find(b => b.status === "Upcoming") || null);
+  }, []);
+  useEffect(() => {
+    if (currentUser?.role === "User") refreshActiveBooking();
+  }, [currentUser?._id, location.pathname, refreshActiveBooking]);
+
+  // Any screen can announce "a booking changed" (e.g. a rider paid from My Bookings).
+  useEffect(() => {
+    const onChanged = () => refreshActiveBooking();
+    window.addEventListener("cw-bookings-changed", onChanged);
+    return () => window.removeEventListener("cw-bookings-changed", onChanged);
+  }, [refreshActiveBooking]);
+
   const handleUserUpdate = (updatedUser) => setCurrentUser(updatedUser);
   const handleConfirmBooking = (booking) => setActiveBooking(booking);
   const handleCancelBooking = async () => {
     if (!activeBooking) return;
-    await api.put(`/bookings/${activeBooking._id}/cancel`, {});
+    const res = await api.put(`/bookings/${activeBooking._id}/cancel`, {});
+    if (!res.ok) {
+      toast.error(res.error || "Couldn't cancel this booking.");
+      await refreshActiveBooking();                            // show the real state
+      if (res.code === "SESSION_STARTED") navigate(VIEW_TO_PATH.livesession || "/live-session");
+      return;
+    }
     setActiveBooking(null);
   };
 
@@ -229,7 +280,7 @@ function AppRoutes() {
   const dashboardForRole = () => {
     if (!currentUser) return null;
     if (currentUser.role === "User")            return <UserDashboard user={currentUser} setActiveView={navTo} activeBooking={activeBooking} onCancelBooking={handleCancelBooking} />;
-    if (currentUser.role === "Station Manager")  return <ManagerDashboard user={currentUser} setActiveView={navTo} />;
+    if (currentUser.role === "Station Manager")  return <PartnerHome user={currentUser} setActiveView={navTo} />;   // routes to Franchisee / Site Host / Managed dashboards, or the operator ManagerDashboard
     if (currentUser.role === "Admin")            return <AdminDashboard user={currentUser} setActiveView={navTo} />;
     return null;
   };
@@ -243,12 +294,25 @@ function AppRoutes() {
   return (
     <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><Spinner text="Loading..." /></div>}>
     <Routes>
+      <Route path="/pricing" element={<Pricing />} />
+      <Route path="/plans" element={protectedPage(<ManagerPlans />, ["Station Manager"])} />
+      <Route path="/franchise" element={<Franchise />} />
+      <Route path="/chargers" element={<FindChargers />} />
+      <Route path="/how-to-charge" element={<HowToCharge />} />
+      <Route path="/set-up-charger" element={<SetUpCharger />} />
+      <Route path="/blog" element={<BlogIndex />} />
+      <Route path="/blog/:slug" element={<BlogPost />} />
+      {["privacy", "terms", "refund-policy", "payment-terms", "settlement-policy"].map(k => <Route key={k} path={`/${k}`} element={<Legal page={k} />} />)}
       <Route path="/login" element={
         currentUser ? <Navigate to={needsCarSetup ? "/car-setup" : "/dashboard"} replace /> : <Login onLogin={handleLogin} onNavigate={goAuth} />
       } />
       <Route path="/register" element={
         currentUser ? <Navigate to={needsCarSetup ? "/car-setup" : "/dashboard"} replace /> : <Register onLogin={handleLogin} onNavigate={goAuth} />
       } />
+
+      {/* Public — an invitee has no account password yet, so this must
+          never be behind the auth guard. */}
+      <Route path="/accept-invite" element={<AcceptInvite />} />
 
       <Route path="/car-setup" element={
         !currentUser ? <Navigate to="/login" replace /> :
@@ -274,10 +338,17 @@ function AppRoutes() {
       <Route path="/admin/users"    element={protectedPage(<AdminUsers />, ["Admin"])} />
       <Route path="/admin/stations" element={protectedPage(<AdminStations />, ["Admin"])} />
       <Route path="/admin/platform-settings" element={protectedPage(<AdminPlatformSettings />, ["Admin"])} />
+      <Route path="/admin/franchise-leads" element={protectedPage(<AdminFranchiseLeads />, ["Admin"])} />
+      <Route path="/admin/audit-log" element={protectedPage(<AdminAuditLog />, ["Admin"])} />
+      <Route path="/admin/settlements" element={protectedPage(<AdminSettlements />, ["Admin"])} />
+      <Route path="/admin/fleet-plans" element={protectedPage(<AdminFleetPlans />, ["Admin"])} />
+      <Route path="/admin/agreements" element={protectedPage(<AdminAgreements />, ["Admin"])} />
+      <Route path="/fleet-optimizer" element={protectedPage(<FleetOptimizer user={currentUser} />, ["Station Manager"])} />
 
       <Route path="/" element={currentUser ? <Navigate to="/dashboard" replace /> : <Home />} />
       <Route path="/about"   element={<About />} />
       <Route path="/contact" element={<Contact />} />
+      <Route path="/partner" element={<Partner />} />
       <Route path="*" element={<Navigate to={currentUser ? "/dashboard" : "/login"} replace />} />
     </Routes>
     </Suspense>
@@ -287,22 +358,22 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <div className="text-white min-h-screen" style={{ fontFamily: "system-ui,-apple-system,sans-serif" }}>
+      <div className="text-white min-h-screen" style={{ fontFamily: "inherit" }}>
         <AnimatedBackground />
         <div className="relative z-10"><AppRoutes /></div>
         <Toaster
           position="top-right"
           toastOptions={{
-            style: { background: "rgba(15,25,45,0.95)", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", fontSize: "14px" },
-            success: { iconTheme: { primary: "#FF8A3D", secondary: "#0A1628" } },
-            error:   { iconTheme: { primary: "#ef4444", secondary: "#0A1628" } },
+            style: { background: "rgba(9,16,13,0.95)", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", fontSize: "14px" },
+            success: { iconTheme: { primary: "#22E07A", secondary: "#07100c" } },
+            error:   { iconTheme: { primary: "#ef4444", secondary: "#07100c" } },
           }}
         />
         <style>{`
           * { box-sizing: border-box }
           ::-webkit-scrollbar { width: 4px }
           ::-webkit-scrollbar-track { background: rgba(255,255,255,0.02) }
-          ::-webkit-scrollbar-thumb { background: rgba(255,138,61,0.25); border-radius: 2px }
+          ::-webkit-scrollbar-thumb { background: rgba(34,224,122,0.25); border-radius: 2px }
           select option { background: #0F1928; color: white }
           .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: transparent !important; box-shadow: none !important }
           .cw-popup .leaflet-popup-content-wrapper { border-radius: 12px }

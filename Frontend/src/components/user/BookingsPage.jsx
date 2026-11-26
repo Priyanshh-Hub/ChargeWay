@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { api } from '../../api/api';
+import PayNowCard, { needsPayment } from './PayNowCard';
 import { GlassCard, Badge, Btn, Modal, EmptyState } from '../ui/index';
 import Icon from '../ui/Icon';
 
+import { bookingChargerLabel } from '../../utils/chargers';
 const StarRating = ({ value, onChange, readonly = false }) => (
   <div className="flex gap-1" role={readonly ? undefined : "radiogroup"} aria-label={readonly ? `Rated ${value} out of 5 stars` : "Select a rating"}>
     {[1, 2, 3, 4, 5].map(star => (
@@ -63,10 +65,10 @@ const ReviewModal = ({ booking, onClose, onSubmitted }) => {
 const QRModal = ({ booking, station, onClose }) => (
   <Modal open onClose={onClose} title="Check-in PIN">
     <div className="flex flex-col items-center gap-2 p-6 rounded-2xl"
-      style={{ background: "linear-gradient(135deg, rgba(91,71,224,0.12), rgba(255,138,61,0.08))", border: "1px solid rgba(255,138,61,0.2)" }}>
+      style={{ background: "linear-gradient(135deg, rgba(18,181,203,0.12), rgba(34,224,122,0.08))", border: "1px solid rgba(34,224,122,0.2)" }}>
       <p className="text-slate-400 text-xs uppercase tracking-wider font-semibold">Give this code to station staff</p>
-      <p className="text-5xl font-black text-[#FF8A3D] cw-figure tracking-[0.25em]">{booking.checkInOtp || "----"}</p>
-      <p className="text-slate-500 text-xs text-center mt-1">Charger #{booking.chargerId} · {booking.stationName} · {booking.timeSlot}</p>
+      <p className="text-5xl font-black text-[#22E07A] cw-figure tracking-[0.25em]">{booking.checkInOtp || "----"}</p>
+      <p className="text-slate-500 text-xs text-center mt-1">{bookingChargerLabel(booking)} · {booking.stationName} · {booking.timeSlot}</p>
     </div>
     {booking.checkedIn && (
       <p className="text-green-400 text-xs text-center mt-3 font-semibold">✓ Already verified — charging in progress</p>
@@ -134,7 +136,7 @@ const BookingsPage = ({ user }) => {
   const filtered = bookings
     .filter(b => filter === "All" || b.status === filter)
     .filter(b => !search.trim() || (b.stationName || b.stationId?.name || "").toLowerCase().includes(search.trim().toLowerCase()));
-  const statusColor = { Completed: "green", Upcoming: "blue", Cancelled: "red" };
+  const statusColor = { Completed: "green", Upcoming: "blue", Cancelled: "red", NoShow: "orange" };
 
   return (
     <div className="space-y-6">
@@ -143,7 +145,7 @@ const BookingsPage = ({ user }) => {
 
       <Modal open={!!confirmCancel} onClose={() => setConfirmCancel(null)} title="Cancel this booking?">
         <p className="text-sm text-slate-400 mb-1">
-          {confirmCancel?.stationName} · Charger #{confirmCancel?.chargerId} · {confirmCancel?.timeSlot}
+          {confirmCancel?.stationName} · {bookingChargerLabel(confirmCancel)} · {confirmCancel?.timeSlot}
         </p>
         <p className="text-sm text-slate-500 mb-5">This slot will be released back to other drivers. This can't be undone.</p>
         <div className="flex gap-3">
@@ -158,11 +160,11 @@ const BookingsPage = ({ user }) => {
           <div className="relative">
             <Icon name="search" className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search station..."
-              className="pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#FF8A3D]/50 w-36 sm:w-44" />
+              className="pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#22E07A]/50 w-36 sm:w-44" />
           </div>
-          {["All", "Upcoming", "Completed", "Cancelled"].map(f => (
+          {["All", "Upcoming", "Completed", "Cancelled", "NoShow"].map(f => (
             <button key={f} onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${filter === f ? "border-[#FF8A3D]/50 text-[#FF8A3D] bg-[#FF8A3D]/10" : "border-white/10 text-slate-400 hover:border-white/20"}`}>
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${filter === f ? "border-[#22E07A]/50 text-[#22E07A] bg-[#22E07A]/10" : "border-white/10 text-slate-400 hover:border-white/20"}`}>
               {f}
             </button>
           ))}
@@ -191,9 +193,9 @@ const BookingsPage = ({ user }) => {
                       <h3 className="font-bold text-white">{b.stationName || b.stationId?.name}</h3>
                       <Badge color={statusColor[b.status] || "blue"}>{b.status}</Badge>
                     </div>
-                    <p className="text-slate-500 text-xs">Charger #{b.chargerId} · {b.vehicleNumber}</p>
+                    <p className="text-slate-500 text-xs">{bookingChargerLabel(b)} · {b.vehicleNumber}</p>
                   </div>
-                  <p className="text-[#FF8A3D] font-black cw-figure">₹{b.totalCost}</p>
+                  <p className="text-[#22E07A] font-black cw-figure">₹{b.totalCost}</p>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
@@ -228,14 +230,17 @@ const BookingsPage = ({ user }) => {
                       )
                     )}
 
+                    {needsPayment(b) && (
+                      <div className="w-full basis-full mb-2"><PayNowCard booking={{ ...b, stationName: b.stationName || b.stationId?.name }} user={user} compact onPaid={() => { load(); window.dispatchEvent(new Event('cw-bookings-changed')); }} /></div>
+                    )}
                     {b.status === "Upcoming" && (
                       <>
                         <Btn variant="outline" onClick={() => setQrBooking(b)} className="text-xs py-1.5 px-3 gap-1">
                           <Icon name="search" className="w-3.5 h-3.5 inline mr-1" />Check-in PIN
                         </Btn>
-                        <Btn variant="danger" onClick={() => setConfirmCancel(b)} className="text-xs py-1.5 px-3">
-                          Cancel
-                        </Btn>
+                        {b.chargingStartedAt
+                          ? <span className="text-xs text-slate-400 self-center">Charging now — end it from Live Sessions</span>
+                          : <Btn variant="danger" onClick={() => setConfirmCancel(b)} className="text-xs py-1.5 px-3">Cancel</Btn>}
                       </>
                     )}
                   </div>

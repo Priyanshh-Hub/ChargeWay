@@ -5,6 +5,11 @@ const ChargerSchema = new mongoose.Schema({
   status: { type: String, enum: ["Available", "Reserved", "Charging", "Maintenance"], default: "Available" },
   type:   { type: String, default: "DC Fast" },
   power:  { type: Number, default: 50 },
+  // Gun/port model — see utils/chargerPorts.js. One entry = one bookable gun.
+  unit:          { type: Number },                       // physical charger number this gun belongs to
+  gun:           { type: String, enum: ["A", "B"] },     // which gun on that charger
+  gunsInUnit:    { type: Number, min: 1, max: 2 },       // how many guns that charger has
+  connectorType: { type: String },                       // CCS2 | Type2 | CHAdeMO | GB/T
 });
 
 const PeakPricingSchema = new mongoose.Schema({
@@ -31,7 +36,10 @@ const StationSchema = new mongoose.Schema({
   // managerId: null rather than being destroyed. Previously this field
   // was `required: true` while deletion logic nulled it out — a direct
   // contradiction between the schema and the actual data it was storing.
-  managerId:     { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null, index: true },
+  managerId:     { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null, index: true },   // runs the station day to day
+  // The partner who OWNS the station and earns the revenue share. null = the manager is also the owner.
+  // Set it when the owner and the manager are different people (e.g. ChargeWay appoints the manager).
+  ownerId:       { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null, index: true },
   address:       { type: String, required: true },
   lat:           { type: Number, required: true },
   lng:           { type: Number, required: true },
@@ -43,6 +51,10 @@ const StationSchema = new mongoose.Schema({
   // rate is still theirs, but the platform fee is uniform either way
   // (see PlatformConfig), and admin decides whether the prepaid/UPI
   // discount extends to partner stations.
+  // One of the five top-level business models (utils/businessModels.js).
+  businessModel: { type: String, enum: ["owned", "independent", "franchise", "siteHost", "managed"], default: "owned", index: true },
+  // Legacy flag read by the booking/settlement engine: "Partner" = a third
+  // party shares this station's revenue. Always derived from businessModel.
   networkType:   { type: String, enum: ["Owned", "Partner"], default: "Owned" },
   // Partner onboarding gate (see beta_model.txt §47). A self-registered
   // Partner station starts "Pending" and Offline — it exists in the

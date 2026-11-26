@@ -12,9 +12,9 @@ function parseSlotHour(slot) {
 
 // Combines a booking's "YYYY-MM-DD" date with its "HH:MM AM/PM" slot into
 // an actual Date — the moment the slot starts. Needed to tell whether a
-// check-in is late (see routes/bookings.js PUT /verify-checkin). Returns
-// null if either piece is unparseable, so callers can skip the late-fee
-// calculation entirely rather than risk one bad string throwing.
+// check-in is on time. ChargeWay charges NO late or idle fees. Returns
+// null if either piece is unparseable, so callers can skip the check
+// entirely rather than risk one bad string throwing.
 function parseSlotDateTime(dateStr, slot) {
   const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec((slot || "").trim());
   if (!m || !dateStr) return null;

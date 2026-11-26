@@ -50,7 +50,16 @@ const registerSchema = z.object({
   stationLng: z.number().optional(),
   stationPricePerKwh: z.number().optional(),
   stationFacilities: z.array(z.string()).optional(),
-  stationChargers: z.array(z.any()).optional(),
+  stationChargers: z.array(z.any()).optional(),   // legacy shape, ignored by the server now
+  // What the partner actually declares: per charger type — how many physical
+  // chargers, and how many guns each has (1 or 2).
+  stationChargerSpecs: z.array(z.object({
+    type: z.string().min(1).max(40),
+    power: z.coerce.number().positive().max(1000),
+    count: z.coerce.number().int().min(1).max(20).default(1),
+    gunsPerCharger: z.coerce.number().int().min(1).max(2).default(2),
+    connectorType: z.string().max(20).optional(),
+  })).max(10).optional(),
 });
 
 const loginSchema = z.object({

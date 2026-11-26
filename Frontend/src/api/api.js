@@ -48,7 +48,7 @@ export const api = {
             retryAfter: data.retryAfter || null,
           };
         }
-        return { ok: false, status: res.status, error: data.error || "Request failed" };
+        return { ok: false, status: res.status, error: data.error || "Request failed", code: data.code, data };
       }
       return { ok: true, status: res.status, data };
     } catch (err) {

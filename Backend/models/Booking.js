@@ -5,6 +5,9 @@ const BookingSchema = new mongoose.Schema({
   stationId:     { type: mongoose.Schema.Types.ObjectId, ref: "Station", required: true, index: true },
   stationName:   { type: String },
   chargerId:     { type: Number },
+  // Snapshot of which physical charger + gun the rider chose, e.g. "Charger 3 · Gun B".
+  chargerLabel:  { type: String },
+  connectorType: { type: String },
   vehicleNumber: { type: String },
   timeSlot:      { type: String },
   date:          { type: String, index: true },
@@ -32,28 +35,66 @@ const BookingSchema = new mongoose.Schema({
   partnerCommission:    { type: Number, default: 0 },
   partnerPayout:        { type: Number, default: 0 },
 
-  status:        { type: String, enum: ["Upcoming", "Completed", "Cancelled"], default: "Upcoming", index: true },
+  // NoShow is distinct from Cancelled — a Cancelled booking means the
+  // rider (or an abandoned unpaid hold) backed out; NoShow means payment
+  // went through (or was Cash) but the rider never actually checked in
+  // by their slot's grace deadline. Keeping them separate lets managers
+  // and analytics tell "changed their mind" apart from "paid, then never
+  // showed up" — see utils/bookingExpiry.js releaseExpiredReservations.
+  status:        { type: String, enum: ["Upcoming", "Completed", "Cancelled", "NoShow"], default: "Upcoming", index: true },
   paymentMethod: { type: String, enum: ["UPI", "Cash"], default: "UPI" },
   // "unpaid" until a Razorpay payment is verified (UPI) or cash is
   // collected and the manager completes the session (Cash); see
   // routes/payments.js and the /complete route below.
   paymentStatus: { type: String, enum: ["unpaid", "paid", "refunded"], default: "unpaid" },
-  invoiceNo:     { type: String, default: null, unique: true, sparse: true }, // ← global sequential e.g. CW-2026-0001; sparse since most bookings have none until completed
+  // Only set for UPI bookings — the deadline by which payment must be
+  // verified before the reservation is released automatically. Without
+  // this, a rider who closes the Razorpay popup (or whose payment fails)
+  // keeps the charger stuck on "Reserved" forever, since nothing else
+  // ever puts it back to "Available". See releaseExpiredReservations()
+  // in utils/bookingExpiry.js for where this actually gets enforced —
+  // there's no cron/scheduler in this app, so it's checked lazily
+  // whenever stations are read (GET /stations) or a new booking is
+  // attempted, rather than on a timer.
+  paymentDeadline: { type: Date, default: null },
+  // Global sequential e.g. CW-2026-0001. NO `default: null`: a sparse unique index only skips documents where the
+  // field is ABSENT, so a stored null made the second-ever booking fail with E11000 (same trap as User.googleId).
+  invoiceNo:     { type: String, unique: true, sparse: true },
 
   // Rider check-in verification — a short numeric PIN (shown to the rider,
   // read aloud to station staff — the Uber/Rapido pattern).
   checkInOtp:  { type: String },
   checkedIn:   { type: Boolean, default: false },
   checkedInAt: { type: Date, default: null },
-  // Nominal per-minute fine for arriving late — computed once, at the
-  // moment of check-in verification, from how far past the booked slot
-  // start the rider actually showed up. See PUT /verify-checkin.
-  minutesLate: { type: Number, default: 0 },
-  lateFee:     { type: Number, default: 0 },
   // Set only when a manager verifies the rider and starts the session —
   // this, not booking creation time, is what a live session timer counts
   // from. Charging never starts before this is set.
   chargingStartedAt: { type: Date, default: null },
+  completedAt:       { type: Date, default: null },
+  // The settlement statement this booking has been included in. A booking can
+  // be settled ONCE — generation only picks bookings where this is null.
+  settlementId:      { type: mongoose.Schema.Types.ObjectId, ref: "Settlement", default: null, index: true },
+  // Which of the five business models the station was in WHEN this was booked
+  // (a later reclassification must not rewrite history).
+  businessModelAtBooking: { type: String, enum: ["owned", "independent", "franchise", "siteHost", "managed"] },
+  // Set when the rider stops a session before the booked amount was delivered.
+  // The booking becomes Completed and is billed pro-rata for what was delivered.
+  endedEarly:         { type: Boolean, default: false },
+  endedEarlyAt:       { type: Date, default: null },
+  originalEnergyKwh:  { type: Number },
+  originalTotalCost:  { type: Number },
+  // Amount still owed back to the rider if an automatic partial refund failed
+  // (support follows this up; it is never silently dropped).
+  refundDue:          { type: Number, default: 0 },
+  // Set when this booking was created from a saved Fleet Optimizer plan. All
+  // bookings from one "Reserve plan" click share a planId.
+  fleet: {
+    planId:      { type: String, default: null, index: true },
+    vehicleId:   { type: mongoose.Schema.Types.ObjectId, ref: "FleetVehicle", default: null },
+    vehicleName: { type: String },
+    plannedKw:   { type: Number },
+    sharedPower: { type: Boolean, default: false },
+  },
 }, { timestamps: true });
 
 // Serves the "does this user already have an active booking?" check that

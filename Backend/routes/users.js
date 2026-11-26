@@ -61,10 +61,6 @@ router.post("/vehicles", verifyToken, async (req, res) => {
     const isFirst = user.cars.length === 0;
     const newCar = {
       ...req.body,
-      // No fake starting charge % — see models/User.js for why this
-      // defaults to unknown rather than a fabricated number.
-      battery: req.body.battery ?? null,
-      batteryHealth: req.body.batteryHealth ?? 100,
       connectorType: req.body.connectorType || "CCS2",
       isFavorite: isFirst, // first vehicle is auto-favorited
       addedAt: new Date(),
@@ -89,7 +85,7 @@ router.put("/vehicles/:vehicleId", verifyToken, async (req, res) => {
     const vehicle = user.cars.id(req.params.vehicleId);
     if (!vehicle) return res.status(404).json({ error: "Vehicle not found" });
 
-    const editable = ["nickname", "vehicleNumber", "battery", "batteryHealth", "connectorType", "color"];
+    const editable = ["nickname", "vehicleNumber", "connectorType", "color"];
     editable.forEach(field => {
       if (req.body[field] !== undefined) vehicle[field] = req.body[field];
     });
@@ -170,8 +166,18 @@ router.put("/password", verifyToken, async (req, res) => {
     const isMatch = await bcrypt.compare(currentPassword, user.password);
     if (!isMatch)
       return res.status(401).json({ error: "Current password is incorrect" });
-    const hashed = await bcrypt.hash(newPassword, 10);
-    user.password = hashed;
+    // Assign the PLAIN new password and let the pre-save hook hash it —
+    // same as every other password-setting path in this app (register,
+    // reset-password, admin create-manager). This route used to hash it
+    // manually here AND THEN call .save(), which re-triggered the
+    // pre-save hook (it hashes on any assignment to `password`, not just
+    // "meaningfully different" values) — hashing an already-hashed
+    // string. The stored password became bcrypt(bcrypt(newPassword)),
+    // which can never match bcrypt.compare() against the real password
+    // on any future login. That's exactly why changing your password
+    // locked you out with BOTH the old and new password: the old hash
+    // was already overwritten, and the new one was hashed twice.
+    user.password = newPassword;
     await user.save();
     res.json({ message: "Password updated successfully" });
   } catch (err) {
@@ -283,6 +289,27 @@ router.post("/create-manager", verifyToken, requireRole("Admin"), async (req, re
       tempPassword,
       message: "Manager account created. Copy this password now — it won't be shown again.",
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PUT /api/users/:id/reset-password — Admin only. Generates a new
+// temporary password immediately, no email required — the faster,
+// always-available counterpart to the email-based forgot-password flow,
+// useful when a user is locked out and needs back in right now.
+router.put("/:id/reset-password", verifyToken, requireRole("Admin"), async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const tempPassword = crypto.randomBytes(6).toString("base64url");
+    user.password = tempPassword; // plain — hashed once by the pre-save hook
+    await user.save();
+
+    await logAudit({ actor: req.user, action: "user.reset_password", targetType: "User", targetId: user._id, details: `Admin reset password for ${user.email}` });
+
+    res.json({ message: "Password reset. Share this with the user — it won't be shown again.", tempPassword });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

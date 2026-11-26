@@ -34,15 +34,6 @@ const PlatformConfigSchema = new mongoose.Schema({
   // affects the split computed for Partner-station bookings. See
   // routes/bookings.js for where this is snapshotted onto each booking.
   partnerCommissionPct: { type: Number, default: 0.15, min: 0, max: 0.5 },
-
-  // Late arrival fee — a booking claims a specific charger for a specific
-  // slot; if the rider shows up late, that charger sat reserved and idle
-  // for other riders in the meantime. Grace period is minutes after the
-  // slot start before the fee kicks in at all; after that it accrues
-  // per minute. Applied once, at check-in verification (see
-  // routes/bookings.js PUT /verify-checkin) — never recomputed later.
-  lateGraceMinutes:  { type: Number, default: 10, min: 0 },
-  lateFeePerMinute:  { type: Number, default: 2, min: 0 },
 }, { timestamps: true });
 
 const PlatformConfig = mongoose.model("PlatformConfig", PlatformConfigSchema);

@@ -5,7 +5,7 @@ import { getPasswordStrength } from '../../utils/passwordStrength';
 
 export const GlassCard = React.forwardRef(({ children, className = "", style = {}, ...rest }, ref) => (
   <div ref={ref} className={`rounded-2xl border border-white/10 ${className}`}
-    style={{ background: "rgba(15,25,45,0.8)", backdropFilter: "blur(20px)", boxShadow: "0 0 40px rgba(0,100,255,0.08), inset 0 1px 0 rgba(255,255,255,0.05)", ...style }}
+    style={{ background: "rgba(9,16,13,0.8)", backdropFilter: "blur(20px)", boxShadow: "0 0 40px rgba(34,224,122,0.08), inset 0 1px 0 rgba(255,255,255,0.05)", ...style }}
     {...rest}>
     {children}
   </div>
@@ -22,7 +22,7 @@ export const InputField = ({ label, type = "text", value, onChange, onBlur, erro
       <input id={id} type={type} value={value} onChange={onChange} placeholder={placeholder} autoComplete={autoComplete}
         className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none transition-all border"
         style={{ background: "rgba(255,255,255,0.05)", borderColor: error ? "rgba(248,113,113,0.5)" : valid ? "rgba(52,211,153,0.5)" : "rgba(255,255,255,0.1)", paddingRight: valid ? "2.5rem" : undefined }}
-        onFocus={e => { e.target.style.borderColor = "rgba(255,138,61,0.5)"; e.target.style.boxShadow = "0 0 0 3px rgba(255,138,61,0.1)"; }}
+        onFocus={e => { e.target.style.borderColor = "rgba(34,224,122,0.5)"; e.target.style.boxShadow = "0 0 0 3px rgba(34,224,122,0.1)"; }}
         onBlur={e => { e.target.style.borderColor = error ? "rgba(248,113,113,0.5)" : valid ? "rgba(52,211,153,0.5)" : "rgba(255,255,255,0.1)"; e.target.style.boxShadow = "none"; if (onBlur) onBlur(e); }}
       />
       {valid && !error && (
@@ -35,10 +35,10 @@ export const InputField = ({ label, type = "text", value, onChange, onBlur, erro
 
 export const Btn = ({ children, onClick, disabled, className = "", variant = "primary", type = "button", loading = false, ...rest }) => {
   const styles = {
-    primary: { background: disabled || loading ? "rgba(100,100,100,0.3)" : "linear-gradient(135deg, #5B47E0, #FF8A3D)", color: "white" },
+    primary: { background: disabled || loading ? "rgba(100,100,100,0.3)" : "linear-gradient(135deg, #22E07A, #12B5CB)", color: "#04130B" },
     danger:  { background: "linear-gradient(135deg, #ef4444, #f97316)", color: "white" },
     success: { background: "linear-gradient(135deg, #10b981, #06b6d4)", color: "white" },
-    outline: { background: "rgba(255,138,61,0.05)", border: "1px solid rgba(255,138,61,0.3)", color: "#FF8A3D" },
+    outline: { background: "rgba(34,224,122,0.05)", border: "1px solid rgba(34,224,122,0.3)", color: "#22E07A" },
     ghost:   { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "#94a3b8" },
   };
   return (
@@ -54,12 +54,12 @@ export const Btn = ({ children, onClick, disabled, className = "", variant = "pr
 
 export const Badge = ({ children, color = "blue" }) => {
   const colors = {
-    blue:   "text-[#7C6AE8] bg-[#7C6AE8]/10",
+    blue:   "text-[#2DD4BF] bg-[#2DD4BF]/10",
     green:  "text-green-400 bg-green-400/10",
     red:    "text-red-400 bg-red-400/10",
     yellow: "text-yellow-400 bg-yellow-400/10",
-    purple: "text-purple-400 bg-purple-400/10",
-    orange: "text-orange-400 bg-orange-400/10",
+    purple: "text-teal-400 bg-teal-400/10",
+    orange: "text-emerald-400 bg-emerald-400/10",
   };
   return <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${colors[color]}`}>{children}</span>;
 };
@@ -68,10 +68,10 @@ export const Spinner = ({ text = "Loading..." }) => (
   <div className="flex flex-col items-center justify-center py-16 gap-5">
     <div className="relative w-16 h-16">
       <div className="absolute inset-0 rounded-full border-2 border-white/5" />
-      <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#FF8A3D] border-r-[#5B47E0] animate-spin" />
-      <div className="absolute inset-2 rounded-full border border-[#FF8A3D]/20 animate-pulse" />
+      <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#22E07A] border-r-[#12B5CB] animate-spin" />
+      <div className="absolute inset-2 rounded-full border border-[#22E07A]/20 animate-pulse" />
       <div className="absolute inset-0 flex items-center justify-center">
-        <span className="text-[#FF8A3D] text-lg font-black">⚡</span>
+        <span className="text-[#22E07A] text-lg font-black">⚡</span>
       </div>
     </div>
     <div className="text-center">
@@ -85,7 +85,7 @@ export const Alert = ({ type = "error", message }) => {
   if (!message) return null;
   const cfg = {
     error:   { cls: "bg-red-500/10 border-red-500/20 text-red-400",     icon: "warning" },
-    info:    { cls: "bg-[#E8730F]/10 border-[#E8730F]/20 text-[#FF8A3D]",   icon: "info" },
+    info:    { cls: "bg-[#14B866]/10 border-[#14B866]/20 text-[#22E07A]",   icon: "info" },
     success: { cls: "bg-green-500/10 border-green-500/20 text-green-400", icon: "check" },
     warning: { cls: "bg-yellow-500/10 border-yellow-500/20 text-yellow-400", icon: "warning" },
   };
@@ -111,7 +111,7 @@ export const Checkbox = ({ checked, onChange, label, error, id }) => (
         className="mt-0.5 w-4.5 h-4.5 rounded-md flex items-center justify-center flex-shrink-0 transition-all border"
         style={{
           width: 18, height: 18,
-          background: checked ? "linear-gradient(135deg,#5B47E0,#FF8A3D)" : "rgba(255,255,255,0.05)",
+          background: checked ? "linear-gradient(135deg,#12B5CB,#22E07A)" : "rgba(255,255,255,0.05)",
           borderColor: checked ? "transparent" : error ? "rgba(248,113,113,0.5)" : "rgba(255,255,255,0.2)",
         }}>
         {checked && <Icon name="check" className="w-3 h-3 text-white" />}
@@ -156,14 +156,14 @@ export const PasswordInput = ({
           autoComplete={autoComplete}
           className="w-full rounded-xl pl-4 pr-11 py-2.5 text-white text-sm outline-none transition-all border"
           style={{ background: "rgba(255,255,255,0.05)", borderColor: error ? "rgba(248,113,113,0.5)" : "rgba(255,255,255,0.1)" }}
-          onFocus={e => { e.target.style.borderColor = "rgba(255,138,61,0.5)"; e.target.style.boxShadow = "0 0 0 3px rgba(255,138,61,0.1)"; }}
+          onFocus={e => { e.target.style.borderColor = "rgba(34,224,122,0.5)"; e.target.style.boxShadow = "0 0 0 3px rgba(34,224,122,0.1)"; }}
           onBlur={e => { e.target.style.borderColor = error ? "rgba(248,113,113,0.5)" : "rgba(255,255,255,0.1)"; e.target.style.boxShadow = "none"; setCapsOn(false); }}
         />
         <button
           type="button"
           tabIndex={-1}
           onClick={() => setVisible(v => !v)}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#FF8A3D] transition-colors"
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#22E07A] transition-colors"
           aria-label={visible ? "Hide password" : "Show password"}>
           <Icon name={visible ? "eyeOff" : "eye"} className="w-4.5 h-4.5" style={{ width: 18, height: 18 }} />
         </button>
@@ -282,8 +282,8 @@ export const Modal = ({ open, onClose, title, children, maxWidth = "max-w-md" })
 // ── Empty State ──────────────────────────────────────────────
 export const EmptyState = ({ icon = "info", title, subtitle, action }) => (
   <div className="flex flex-col items-center justify-center text-center py-14 px-6">
-    <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4" style={{ background: "rgba(255,138,61,0.08)" }}>
-      <Icon name={icon} className="w-7 h-7 text-[#FF8A3D]" />
+    <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4" style={{ background: "rgba(34,224,122,0.08)" }}>
+      <Icon name={icon} className="w-7 h-7 text-[#22E07A]" />
     </div>
     <p className="text-white font-semibold">{title}</p>
     {subtitle && <p className="text-slate-500 text-sm mt-1 max-w-xs">{subtitle}</p>}
@@ -293,7 +293,7 @@ export const EmptyState = ({ icon = "info", title, subtitle, action }) => (
 
 export const StatCard = ({ label, value, icon, color, sub }) => (
   <div className="rounded-2xl border border-white/10 p-5"
-    style={{ background: "rgba(15,25,45,0.8)", backdropFilter: "blur(20px)", boxShadow: "0 0 40px rgba(0,100,255,0.08)" }}>
+    style={{ background: "rgba(9,16,13,0.8)", backdropFilter: "blur(20px)", boxShadow: "0 0 40px rgba(34,224,122,0.08)" }}>
     <div className="flex items-start justify-between mb-3">
       <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: `${color}20` }}>
         <Icon name={icon} className="w-5 h-5" style={{ color }} />

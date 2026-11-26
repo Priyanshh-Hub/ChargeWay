@@ -86,4 +86,19 @@ async function sendPasswordResetEmail(user, resetToken) {
   return { ...result, resetUrl };
 }
 
-module.exports = { isConfigured, sendMail, sendVerificationEmail, sendPasswordResetEmail };
+async function sendInvitationEmail(user, inviteUrl) {
+  const result = await sendMail({
+    to: user.email,
+    subject: "You've been invited to ChargeWay",
+    html: baseTemplate(
+      "You're invited to ChargeWay",
+      `<p>Hi ${user.name}, you've been invited to join ChargeWay as a <strong>${user.role}</strong>.</p>
+       <p>Click below to set your password and activate your account:</p>
+       <p><a href="${inviteUrl}" style="display:inline-block;background:#FF8A3D;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;">Accept Invitation</a></p>
+       <p style="font-size:13px;color:#64748b;">This invitation expires in 48 hours. You'll choose your own password — nobody else, including the admin who invited you, will know it.</p>`
+    ),
+  });
+  return { ...result, inviteUrl };
+}
+
+module.exports = { isConfigured, sendMail, sendVerificationEmail, sendPasswordResetEmail, sendInvitationEmail };

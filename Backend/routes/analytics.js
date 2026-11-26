@@ -4,10 +4,12 @@ const Station = require("../models/Station");
 const User    = require("../models/User");
 const { verifyToken, requireRole } = require("../middleware/auth");
 
+const { requireStationFeature } = require("../utils/stationPlans");
+const { ownerQuery } = require("../utils/stationAccess");
 const router = express.Router();
 
 // GET /api/analytics
-router.get("/", verifyToken, requireRole("Admin", "Station Manager"), async (req, res) => {
+router.get("/", verifyToken, requireRole("Admin", "Station Manager"), requireStationFeature("analytics"), async (req, res) => {
   try {
     const isManager = req.user.role === "Station Manager";
 
@@ -18,7 +20,7 @@ router.get("/", verifyToken, requireRole("Admin", "Station Manager"), async (req
     let managerStations = [];
     let managerStationIds = [];
     if (isManager) {
-      managerStations = await Station.find({ managerId: req.user.id });
+      managerStations = await Station.find(ownerQuery(req.user.id));
       managerStationIds = managerStations.map(s => s._id);
       // No station assigned yet is a valid state (e.g. brand-new manager
       // account) — return empty/zero analytics rather than a hard 404,
@@ -96,6 +98,37 @@ router.get("/", verifyToken, requireRole("Admin", "Station Manager"), async (req
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// GET /api/analytics/by-model?days=90 (Admin)
+// Who earned what, by business model: for each model, what riders paid, what
+// Chargeway keeps and what partners earn. Accrual view over COMPLETED, PAID
+// sessions. Chargeway's take on a partner session = rider paid − partner share
+// (that is the platform fee + commission, net of any UPI discount Chargeway funds).
+router.get("/by-model", verifyToken, requireRole("Admin"), async (req, res) => {
+  try {
+    const Booking = require("../models/Booking");
+    const Station = require("../models/Station");
+    const days = Math.min(400, Math.max(1, parseInt(req.query.days) || 90));
+    const since = new Date(Date.now() - days * 86400000);
+    const stations = await Station.find({}).select("businessModel networkType");
+    const modelOfStation = new Map(stations.map(s => [String(s._id), s.businessModel || (s.networkType === "Partner" ? "independent" : "owned")]));
+    const rows = await Booking.find({ status: "Completed", paymentStatus: "paid", $or: [{ completedAt: { $gte: since } }, { completedAt: null, createdAt: { $gte: since } }] })
+      .select("stationId totalCost partnerPayout energyKwh businessModelAtBooking").lean();
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const out = {};
+    for (const k of ["owned", "independent", "franchise", "siteHost", "managed"]) out[k] = { model: k, sessions: 0, energyKwh: 0, riderPaid: 0, chargewayRevenue: 0, partnerEarnings: 0 };
+    for (const b of rows) {
+      const k = b.businessModelAtBooking || modelOfStation.get(String(b.stationId)) || "owned";
+      const o = out[k] || (out[k] = { model: k, sessions: 0, energyKwh: 0, riderPaid: 0, chargewayRevenue: 0, partnerEarnings: 0 });
+      o.sessions++; o.energyKwh += b.energyKwh || 0; o.riderPaid += b.totalCost || 0;
+      o.partnerEarnings += b.partnerPayout || 0;
+      o.chargewayRevenue += (b.totalCost || 0) - (b.partnerPayout || 0);
+    }
+    const models = Object.values(out).map(o => ({ ...o, energyKwh: r2(o.energyKwh), riderPaid: r2(o.riderPaid), chargewayRevenue: r2(o.chargewayRevenue), partnerEarnings: r2(o.partnerEarnings) }));
+    const total = models.reduce((t, o) => ({ sessions: t.sessions + o.sessions, riderPaid: r2(t.riderPaid + o.riderPaid), chargewayRevenue: r2(t.chargewayRevenue + o.chargewayRevenue), partnerEarnings: r2(t.partnerEarnings + o.partnerEarnings) }), { sessions: 0, riderPaid: 0, chargewayRevenue: 0, partnerEarnings: 0 });
+    res.json({ days, models, total });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 module.exports = router;

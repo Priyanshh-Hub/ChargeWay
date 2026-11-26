@@ -18,7 +18,13 @@ const connectDB = async (retries = 5, delayMs = 3000) => {
       });
       logger.info(`MongoDB connected: ${MONGO_URI}`);
       await repairGoogleIdIndex();
+      await repairBookingInvoiceNo();
       await repairLegacyStationApprovalStatus();
+      await purgeLegacyBatteryField();
+      await upgradeLegacyChargersToGunPorts();
+      await backfillBusinessModels();
+      const { releaseExpiredReservations } = require("../utils/bookingExpiry");
+      await releaseExpiredReservations();
       return;
     } catch (err) {
       logger.error(`MongoDB connection attempt ${attempt}/${retries} failed: ${err.message}`);
@@ -50,13 +56,27 @@ const connectDB = async (retries = 5, delayMs = 3000) => {
 async function repairGoogleIdIndex() {
   try {
     const User = require("../models/User");
-    const { modifiedCount } = await User.updateMany({ googleId: null }, { $unset: { googleId: "" } });
+    // raw collection + $type null: Mongoose timestamps would count every user as "modified", and {googleId:null} also matches missing fields
+    const { modifiedCount } = await User.collection.updateMany({ googleId: { $type: "null" } }, { $unset: { googleId: "" } });
     if (modifiedCount > 0) {
       logger.info(`Repaired ${modifiedCount} account(s) with googleId: null (see config/db.js repairGoogleIdIndex).`);
     }
     await User.syncIndexes();
   } catch (err) {
     logger.warn({ err }, "googleId index repair failed — registration may still error if the index is stale. Safe to ignore if this is a brand-new database.");
+  }
+}
+
+// Bookings saved with `invoiceNo: null` (old schema default) all collide on the unique index, so only
+// the first booking ever worked. Unset the nulls; the sparse unique index then ignores those bookings.
+async function repairBookingInvoiceNo() {
+  try {
+    const Booking = require("../models/Booking");
+    const { modifiedCount } = await Booking.collection.updateMany({ invoiceNo: null }, { $unset: { invoiceNo: "" } });
+    if (modifiedCount > 0) logger.info(`Repaired ${modifiedCount} booking(s) with invoiceNo: null.`);
+    await Booking.syncIndexes();
+  } catch (err) {
+    logger.warn({ err }, "Booking invoiceNo repair failed — a second booking may error if the index is stale.");
   }
 }
 
@@ -83,4 +103,66 @@ async function repairLegacyStationApprovalStatus() {
   }
 }
 
+// Chargers saved before guns were modelled have one entry each. Every real
+// charger has two guns, so this adds the missing "Gun B" port to each one
+// (keeping the original entry's id as Gun A, so existing bookings still point
+// at a valid charger). Idempotent: stations already migrated are skipped.
+async function upgradeLegacyChargersToGunPorts() {
+  try {
+    const Station = require("../models/Station");
+    const { upgradeLegacyStation } = require("../utils/chargerPorts");
+    const stations = await Station.find({ "chargers.unit": { $exists: false } });
+    let changed = 0;
+    for (const station of stations) {
+      if (upgradeLegacyStation(station)) { await station.save(); changed++; }
+    }
+    if (changed > 0) logger.info(`Added the second charging gun to chargers at ${changed} pre-existing station(s).`);
+  } catch (err) {
+    logger.warn({ err }, "Legacy charger → gun-port migration failed — stations remain usable as single-gun chargers.");
+  }
+}
+
+// Stations saved before the five business models existed only have the
+// Owned/Partner flag. Owned -> owned; Partner -> independent (the only
+// partner kind that could self-register). Admin can reclassify afterwards.
+async function backfillBusinessModels() {
+  try {
+    const Station = require("../models/Station");
+    const col = Station.collection;
+    const a = await col.updateMany({ businessModel: { $exists: false }, networkType: "Partner" }, { $set: { businessModel: "independent" } });
+    const b = await col.updateMany({ businessModel: { $exists: false } }, { $set: { businessModel: "owned" } });
+    const n = (a.modifiedCount || 0) + (b.modifiedCount || 0);
+    if (n > 0) logger.info(`Assigned a business model to ${n} pre-existing station(s).`);
+  } catch (err) {
+    logger.warn({ err }, "Business-model backfill failed — stations fall back to their Owned/Partner flag.");
+  }
+}
+
 module.exports = { connectDB, MONGO_URI };
+
+// The `battery` field (a fake "current charge %" with no real vehicle
+// connection behind it) has now been removed from the schema entirely —
+// see models/User.js. But any document written *before* that removal
+// still has the raw field sitting in the database (Mongoose schema
+// changes are never retroactive), and it would keep showing up in any
+// raw export, admin API response, or future field-dump view even though
+// no current UI displays it. This strips it from every vehicle on every
+// account, on both the legacy single-car field and the `cars` array, so
+// the field is actually gone from the data, not just hidden by the app.
+async function purgeLegacyBatteryField() {
+  try {
+    const User = require("../models/User");
+    const { modifiedCount } = await User.updateMany(
+      { $or: [
+        { "car.battery": { $exists: true } }, { "cars.battery": { $exists: true } },
+        { "car.batteryHealth": { $exists: true } }, { "cars.batteryHealth": { $exists: true } },
+      ] },
+      { $unset: { "car.battery": "", "cars.$[].battery": "", "car.batteryHealth": "", "cars.$[].batteryHealth": "" } }
+    );
+    if (modifiedCount > 0) {
+      logger.info(`Purged legacy battery/batteryHealth fields from ${modifiedCount} account(s).`);
+    }
+  } catch (err) {
+    logger.warn({ err }, "Legacy battery-field purge failed — harmless if this is a brand-new database.");
+  }
+}

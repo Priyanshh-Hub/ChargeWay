@@ -107,6 +107,19 @@ const AdminUsers = () => {
     setSuspending(null);
   };
 
+  const [resettingPwd, setResettingPwd] = useState(null); // userId currently resetting
+  const [resetCreds, setResetCreds] = useState(null); // { email, tempPassword } shown once
+  const handleResetPassword = async (u) => {
+    setResettingPwd(u._id);
+    const res = await api.put(`/users/${u._id}/reset-password`, {});
+    if (res.ok) {
+      setResetCreds({ email: u.email, tempPassword: res.data.tempPassword });
+    } else {
+      toast.error(res.error || "Failed to reset password");
+    }
+    setResettingPwd(null);
+  };
+
   const roleColor = { Admin: "orange", "Station Manager": "purple", User: "blue" };
   const roleLabel = { "Station Manager": "Manager" };
 
@@ -129,16 +142,16 @@ const AdminUsers = () => {
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Icon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name or email..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#FF8A3D]/50" />
+            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#22E07A]/50" />
         </div>
         <div className="flex gap-2">
           {["All", "User", "Station Manager", "Admin"].map(r => (
             <button key={r} onClick={() => setRoleFilter(r)}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all"
               style={{
-                background:  roleFilter === r ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.03)",
-                borderColor: roleFilter === r ? "rgba(255,138,61,0.4)" : "rgba(255,255,255,0.08)",
-                color:       roleFilter === r ? "#FF8A3D" : "#94a3b8",
+                background:  roleFilter === r ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.03)",
+                borderColor: roleFilter === r ? "rgba(34,224,122,0.4)" : "rgba(255,255,255,0.08)",
+                color:       roleFilter === r ? "#22E07A" : "#94a3b8",
               }}>
               {r === "Station Manager" ? "Manager" : r}
             </button>
@@ -151,7 +164,7 @@ const AdminUsers = () => {
         {checked.size > 0 && (
           <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
             className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl flex-wrap"
-            style={{ background: "rgba(255,138,61,0.08)", border: "1px solid rgba(255,138,61,0.2)" }}>
+            style={{ background: "rgba(34,224,122,0.08)", border: "1px solid rgba(34,224,122,0.2)" }}>
             <p className="text-sm text-white font-medium">{checked.size} user{checked.size === 1 ? "" : "s"} selected</p>
             <div className="flex gap-2">
               <Btn variant="outline" className="text-xs" onClick={() => setBulkConfirm("suspend")}>Toggle Suspend</Btn>
@@ -169,7 +182,7 @@ const AdminUsers = () => {
               <tr className="text-left text-slate-400 border-b border-white/10 text-xs uppercase tracking-wider">
                 <th className="p-4 font-medium w-10">
                   <input type="checkbox" checked={allPageChecked} onChange={toggleAllOnPage}
-                    className="w-4 h-4 rounded accent-[#FF8A3D]" />
+                    className="w-4 h-4 rounded accent-[#22E07A]" />
                 </th>
                 {["Name", "Email", "Role", "Status", "Phone", "Car", "Vehicle No", "Joined", "Actions"].map(h => (
                   <th key={h} className="p-4 font-medium">{h}</th>
@@ -189,13 +202,13 @@ const AdminUsers = () => {
                     <td className="p-4">
                       {u.role !== "Admin" && (
                         <input type="checkbox" checked={checked.has(u._id)} onChange={() => toggleOne(u._id)}
-                          className="w-4 h-4 rounded accent-[#FF8A3D]" />
+                          className="w-4 h-4 rounded accent-[#22E07A]" />
                       )}
                     </td>
                     <td className="p-4">
                       <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-black flex-shrink-0"
-                          style={{ background: suspended ? "rgba(100,116,139,0.4)" : "linear-gradient(135deg,#5B47E0,#FF8A3D)" }}>
+                          style={{ background: suspended ? "rgba(100,116,139,0.4)" : "linear-gradient(135deg,#12B5CB,#22E07A)" }}>
                           {u.name[0]}
                         </div>
                         <span className="text-white font-semibold">{u.name}</span>
@@ -217,7 +230,7 @@ const AdminUsers = () => {
                       <div className="flex items-center gap-2">
                         {/* View Info */}
                         <button onClick={() => setSelected(u)}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#FF8A3D] hover:bg-[#FF8A3D]/10 border border-[#FF8A3D]/20 transition-all"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#22E07A] hover:bg-[#22E07A]/10 border border-[#22E07A]/20 transition-all"
                           title="View Info">
                           <Icon name="info" className="w-4 h-4" />
                         </button>
@@ -270,7 +283,7 @@ const AdminUsers = () => {
                     {i > 0 && arr[i - 1] !== p - 1 && <span className="text-slate-600 px-1">…</span>}
                     <button onClick={() => setPage(p)}
                       className="w-8 h-8 rounded-lg text-xs font-semibold flex items-center justify-center transition-all"
-                      style={p === page ? { background: "rgba(255,138,61,0.15)", color: "#FF8A3D" } : { color: "#64748b" }}>
+                      style={p === page ? { background: "rgba(34,224,122,0.15)", color: "#22E07A" } : { color: "#64748b" }}>
                       {p}
                     </button>
                   </React.Fragment>
@@ -330,7 +343,7 @@ const AdminUsers = () => {
 
                 <div className="flex items-center gap-4 mb-5">
                   <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-black"
-                    style={{ background: selected.isActive ? "linear-gradient(135deg,#5B47E0,#FF8A3D)" : "rgba(100,116,139,0.4)" }}>
+                    style={{ background: selected.isActive ? "linear-gradient(135deg,#12B5CB,#22E07A)" : "rgba(100,116,139,0.4)" }}>
                     {selected.name[0]}
                   </div>
                   <div>
@@ -362,8 +375,8 @@ const AdminUsers = () => {
                 </div>
 
                 {selected.car ? (
-                  <div className="p-4 rounded-xl mb-5" style={{ background: "rgba(255,138,61,0.05)", border: "1px solid rgba(255,138,61,0.15)" }}>
-                    <p className="text-[#FF8A3D] font-semibold text-sm mb-2">🚗 Vehicle</p>
+                  <div className="p-4 rounded-xl mb-5" style={{ background: "rgba(34,224,122,0.05)", border: "1px solid rgba(34,224,122,0.15)" }}>
+                    <p className="text-[#22E07A] font-semibold text-sm mb-2">🚗 Vehicle</p>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div><p className="text-slate-400">Model</p><p className="text-white font-semibold">{selected.car.brand} {selected.car.model}</p></div>
                       <div><p className="text-slate-400">Plate</p><p className="text-white font-mono">{selected.car.vehicleNumber}</p></div>
@@ -377,7 +390,10 @@ const AdminUsers = () => {
                   </div>
                 )}
 
-                <div className="flex gap-3">
+                <div className="flex gap-3 flex-wrap">
+                  <Btn variant="outline" onClick={() => handleResetPassword(selected)} loading={resettingPwd === selected._id} className="flex-1 gap-2">
+                    🔑 Reset Password
+                  </Btn>
                   {/* Suspend/Unsuspend from modal */}
                   {selected.role !== "Admin" && (
                     <Btn
@@ -395,6 +411,34 @@ const AdminUsers = () => {
                   )}
                   <Btn variant="ghost" onClick={() => setSelected(null)} className="flex-1">Close</Btn>
                 </div>
+              </GlassCard>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Reveal reset password (once) ── */}
+      <AnimatePresence>
+        {resetCreds && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.8)" }}
+            onClick={() => setResetCreds(null)}>
+            <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.94, opacity: 0 }}
+              onClick={e => e.stopPropagation()} className="w-full max-w-sm">
+              <GlassCard className="p-6">
+                <p className="text-emerald-400 font-semibold text-sm mb-3">✓ Password reset</p>
+                <p className="text-slate-400 text-xs mb-1">Email</p>
+                <p className="text-white font-mono text-sm mb-3">{resetCreds.email}</p>
+                <p className="text-slate-400 text-xs mb-1">New temporary password</p>
+                <div className="flex items-center gap-2 mb-4">
+                  <p className="text-white font-mono text-lg font-bold tracking-wide">{resetCreds.tempPassword}</p>
+                  <button onClick={() => { navigator.clipboard.writeText(resetCreds.tempPassword); toast.success("Copied"); }}
+                    className="text-xs px-2.5 py-1 rounded-lg text-[#22E07A]" style={{ background: "rgba(34,224,122,0.12)" }}>
+                    Copy
+                  </button>
+                </div>
+                <p className="text-amber-400 text-xs mb-4">⚠️ Won't be shown again — copy it and share it with the user now.</p>
+                <Btn onClick={() => setResetCreds(null)} className="w-full">Done</Btn>
               </GlassCard>
             </motion.div>
           </motion.div>

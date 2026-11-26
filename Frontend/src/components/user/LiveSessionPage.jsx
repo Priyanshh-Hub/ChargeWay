@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import toast from 'react-hot-toast';
+import { enqueueCompleteBanner } from '../../utils/dashboardBanner';
 import { api } from '../../api/api';
 import { GlassCard, Btn, EmptyState, CardSkeleton, Modal } from '../ui/index';
 import VehicleVisual from '../vehicle/VehicleVisual';
 
+import { bookingChargerLabel } from '../../utils/chargers';
 const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -10,16 +13,42 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [ending, setEnding] = useState(false);
 
+  const lastActive = useRef(null);
+
+  // Poll the server. When the session we were watching stops being "Upcoming"
+  // find out WHY and take the rider somewhere sensible instead of leaving them
+  // on an empty page:
+  //   Completed          -> Dashboard, with the thank-you banner
+  //   Cancelled / NoShow -> My Bookings, with an explanation
+  const loadBooking = async () => {
+    const res = await api.get("/bookings");
+    if (!res.ok) return;
+    const list = res.data.bookings || [];
+    const active = list.find(b => b.status === "Upcoming") || null;
+    const prev = lastActive.current;
+    if (prev && !active) {
+      const final = list.find(b => b._id === prev._id);
+      if (final?.status === "Completed") {
+        enqueueCompleteBanner({ bookingId: final._id, stationName: final.stationName });
+        setActiveView("main");
+        return;
+      }
+      if (final && ["Cancelled", "NoShow"].includes(final.status)) {
+        toast(final.status === "NoShow" ? "That reservation ended as a no-show." : "That booking was cancelled.", { icon: "ℹ️" });
+        setActiveView("bookings");
+        return;
+      }
+    }
+    lastActive.current = active;
+    setBooking(active);
+  };
+
   useEffect(() => {
-    (async () => {
-      const res = await api.get("/bookings");
-      // Only "Upcoming" AND checked-in counts as an active/live session.
-      // A reserved-but-not-checked-in booking is a real row too, but it
-      // belongs in "you have an upcoming booking, here's your PIN" state,
-      // not a running charging timer — see the checkedIn branch below.
-      if (res.ok) setBooking(res.data.bookings.find(b => b.status === "Upcoming") || null);
-      setLoading(false);
-    })();
+    loadBooking();
+    setLoading(false);
+    const id = setInterval(loadBooking, 5000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -62,12 +91,23 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
   const liveCost   = booking ? (booking.totalCost * progress) : 0;
   const isComplete = progress >= 1;
 
+  // Ending a RUNNING session is not a cancellation: the rider is billed only
+  // for the energy delivered so far (same rule as the live numbers above) and
+  // anything paid beyond that is refunded. No fee for stopping early.
   const handleEnd = async () => {
     setEnding(true);
-    await onCancelBooking();
+    const res = await api.put(`/bookings/${booking._id}/end-session`, {});
     setEnding(false);
     setConfirmEnd(false);
+    if (!res.ok) { toast.error(res.error || "Couldn't end the session. Please try again."); loadBooking(); return; }
+    const d = res.data;
+    lastActive.current = null;
     setBooking(null);
+    enqueueCompleteBanner({ bookingId: d.booking._id, stationName: d.booking.stationName });
+    toast.success(d.endedEarly
+      ? `Session ended. Billed ${d.billedKwh} kWh · ₹${d.billedTotal}${d.refunded ? ` — ₹${d.refunded} refunded` : ""}.`
+      : "Session complete. Thank you!", { duration: 6000 });
+    setActiveView("main");
   };
 
   if (loading) return <CardSkeleton />;
@@ -82,22 +122,20 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
           action={<Btn onClick={() => setActiveView("findstations")}>Find a Charger →</Btn>} />
       ) : !booking.checkedIn ? (
         <GlassCard className="p-8 text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center mb-4" style={{ background: "rgba(255,138,61,0.08)" }}>
+          <div className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center mb-4" style={{ background: "rgba(34,224,122,0.08)" }}>
             <span className="text-2xl">🔑</span>
           </div>
           <h2 className="text-card text-white mb-1">You're booked — not checked in yet</h2>
           <p className="text-slate-400 text-sm max-w-sm mx-auto mb-5">
             Charging hasn't started. Show this code to station staff (or read it out) when you arrive
-            at <span className="text-white font-semibold">{booking.stationName}</span>, charger #{booking.chargerId},
+            at <span className="text-white font-semibold">{booking.stationName}</span>, {bookingChargerLabel(booking)},
             for your {booking.timeSlot} slot.
           </p>
-          <div className="inline-flex items-center gap-3 px-6 py-4 rounded-2xl mb-2" style={{ background: "rgba(255,138,61,0.1)", border: "1px solid rgba(255,138,61,0.25)" }}>
-            <span className="text-4xl font-black text-[#FF8A3D] tracking-widest cw-figure">{booking.checkInOtp}</span>
+          <div className="inline-flex items-center gap-3 px-6 py-4 rounded-2xl mb-2" style={{ background: "rgba(34,224,122,0.1)", border: "1px solid rgba(34,224,122,0.25)" }}>
+            <span className="text-4xl font-black text-[#22E07A] tracking-widest cw-figure">{booking.checkInOtp}</span>
           </div>
           <p className="text-slate-500 text-xs mt-3">
-            Arriving late? A small per-minute fee applies once you're more than a few minutes past your
-            slot's start time — measured from when a staff member verifies this code, not GPS, so
-            check in the moment you arrive to keep it accurate.
+            Show this code as soon as you arrive — charging only starts once staff verify it.
           </p>
         </GlassCard>
       ) : (
@@ -105,11 +143,11 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-card text-white">{booking.stationName || booking.stationId?.name}</h2>
-              <p className="text-slate-500 text-sm mt-0.5">Charger #{booking.chargerId} · {booking.vehicleNumber}</p>
+              <p className="text-slate-500 text-sm mt-0.5">{bookingChargerLabel(booking)} · {booking.vehicleNumber}</p>
             </div>
             <span className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full"
-              style={{ color: isComplete ? "#FF8A3D" : "#4ade80", background: isComplete ? "rgba(255,138,61,0.1)" : "rgba(34,197,94,0.1)" }}>
-              <span className={`w-1.5 h-1.5 rounded-full ${isComplete ? "bg-[#FF8A3D]" : "bg-green-400 animate-pulse"}`} />
+              style={{ color: isComplete ? "#22E07A" : "#4ade80", background: isComplete ? "rgba(34,224,122,0.1)" : "rgba(34,197,94,0.1)" }}>
+              <span className={`w-1.5 h-1.5 rounded-full ${isComplete ? "bg-[#22E07A]" : "bg-green-400 animate-pulse"}`} />
               {isComplete ? "READY TO END" : "ACTIVE"}
             </span>
           </div>
@@ -122,12 +160,12 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
             </div>
             <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
               <div className="h-full rounded-full transition-all duration-1000"
-                style={{ width: `${progress * 100}%`, background: isComplete ? "linear-gradient(90deg,#10b981,#06b6d4)" : "linear-gradient(90deg,#FF8A3D,#5B47E0)" }} />
+                style={{ width: `${progress * 100}%`, background: isComplete ? "linear-gradient(90deg,#10b981,#06b6d4)" : "linear-gradient(90deg,#22E07A,#12B5CB)" }} />
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-            <div className="h-48 rounded-2xl overflow-hidden" style={{ background: "rgba(255,138,61,0.04)" }}>
+            <div className="h-48 rounded-2xl overflow-hidden" style={{ background: "rgba(34,224,122,0.04)" }}>
               <VehicleVisual color={user?.car?.color} connectorType={user?.car?.connectorType} size="lg" charging={!isComplete} />
             </div>
             <div className="space-y-4">
@@ -138,14 +176,11 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <p className="text-slate-500 text-xs mb-1">Energy Delivered</p>
-                  <p className="text-xl font-bold text-[#FF8A3D] cw-figure">{liveEnergy.toFixed(1)} kWh</p>
+                  <p className="text-xl font-bold text-[#22E07A] cw-figure">{liveEnergy.toFixed(1)} kWh</p>
                 </div>
                 <div>
                   <p className="text-slate-500 text-xs mb-1">Running Cost</p>
                   <p className="text-xl font-bold text-white cw-figure">₹{liveCost.toFixed(0)}</p>
-                  {booking.lateFee > 0 && (
-                    <p className="text-[10px] text-amber-400 mt-0.5">+₹{booking.lateFee} late fee ({booking.minutesLate}m)</p>
-                  )}
                 </div>
               </div>
             </div>
@@ -158,10 +193,14 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
       )}
 
       <Modal open={confirmEnd} onClose={() => setConfirmEnd(false)} title="End this session?">
-        <p className="text-sm text-slate-400 mb-5">This will stop your charging session and release the charger for other drivers.</p>
+        <p className="text-sm text-slate-300 mb-2">This stops your charging session and frees the charger for other drivers.</p>
+        <p className="text-sm text-slate-400 mb-5" data-testid="end-bill">
+          You'll pay only for what was delivered so far: about <b className="text-white">{liveEnergy.toFixed(1)} kWh · ₹{liveCost.toFixed(0)}</b>
+          {liveCost < (booking?.totalCost || 0) ? " (of ₹" + booking.totalCost + " booked). Anything paid beyond that is refunded." : "."} There's no fee for stopping early.
+        </p>
         <div className="flex gap-3">
           <Btn variant="ghost" onClick={() => setConfirmEnd(false)} className="flex-1">Keep Charging</Btn>
-          <Btn variant="danger" onClick={handleEnd} loading={ending} className="flex-1">End Session</Btn>
+          <Btn variant="danger" onClick={handleEnd} loading={ending} className="flex-1">End & Pay for What I Used</Btn>
         </div>
       </Modal>
     </div>

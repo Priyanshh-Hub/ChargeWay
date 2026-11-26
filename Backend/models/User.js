@@ -11,15 +11,13 @@ const CarSchema = new mongoose.Schema({
   color:         { type: String },
   efficiency:    { type: Number },
   vehicleNumber: { type: String },
-  // "Current charge %" was a fake, always-85 default with no real vehicle
-  // connection behind it — ChargeWay has no live telemetry to any car, so
-  // there was no honest way to show a number here. Default is null
-  // ("unknown") rather than a fabricated percentage. It's still updated
-  // after a real completed charging session (see routes/bookings.js
-  // PUT /:id/complete) since that reflects something that actually
-  // happened in the app, not a guess.
-  battery:       { type: Number, default: null },
-  batteryHealth: { type: Number, default: 100 },      // battery SOH %
+  // There is intentionally NO battery-percentage field of ANY kind on
+  // this schema — not "current charge," not "battery health." ChargeWay
+  // has no live telemetry connection to any vehicle and no way to verify
+  // a self-reported health estimate either, and every attempt to show
+  // SOMETHING here (even clearly labeled, even a dropdown instead of a
+  // slider) kept reading as a live/authoritative number it was never
+  // meant to be. Fully removed rather than reworked again.
   connectorType: { type: String, default: "CCS2" },   // CCS2 | Type2 | CHAdeMO | GB/T
   isFavorite:    { type: Boolean, default: false },
   addedAt:       { type: Date, default: Date.now },
@@ -30,7 +28,10 @@ const UserSchema = new mongoose.Schema({
   email:    { type: String, required: true, unique: true, lowercase: true, trim: true },
   phone:    { type: String },
   // Not required for Google-signup accounts (they have no password to check).
-  password: { type: String, required: function () { return !this.googleId; } },
+  // Not required for Google accounts (no password at all), nor for
+  // INVITED staff accounts — an invitee has no password until they accept
+  // the invitation and choose one themselves (see routes/invitations.js).
+  password: { type: String, required: function () { return !this.googleId && this.accountState !== "INVITED"; } },
   // CRITICAL: no `default: null` here. A sparse unique index only skips
   // documents where the field is truly ABSENT — a field that's *present*
   // but set to null still gets indexed. With `default: null`, every
@@ -61,6 +62,27 @@ const UserSchema = new mongoose.Schema({
   // ── Password reset ──
   resetToken:          { type: String, default: null },
   resetTokenExpires:   { type: Date, default: null },
+
+  // ── Staff invitation (upgrade blueprint §4) ──
+  // Replaces the old "admin generates a permanent password and reads it
+  // out" approach, which the blueprint explicitly warns against ("Do not
+  // send permanent passwords by email"). Instead: a one-time token with
+  // a short expiry that the invitee exchanges for a password THEY choose.
+  //
+  // Only a SHA-256 HASH of the token is ever stored (same treatment the
+  // blueprint specifies: "Store only hashed invitation tokens"), so a
+  // database leak can't be replayed to hijack pending invitations. The
+  // raw token exists only in the invite link handed to the invitee.
+  accountState: {
+    type: String,
+    enum: ["INVITED", "ACTIVE", "SUSPENDED", "DEACTIVATED"],
+    default: "ACTIVE", // normal self-registered signups are active immediately
+    index: true,
+  },
+  inviteTokenHash:    { type: String, default: null },
+  inviteTokenExpires: { type: Date, default: null },
+  invitedBy:          { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  invitedAt:          { type: Date, default: null },
 
   // ── Session / security ──
   rememberMe:          { type: Boolean, default: false },
@@ -95,6 +117,8 @@ UserSchema.methods.toSafeJSON = function () {
   delete obj.verifyToken;
   delete obj.resetToken;
   delete obj.resetTokenExpires;
+  delete obj.inviteTokenHash;
+  delete obj.inviteTokenExpires;
   return obj;
 };
 

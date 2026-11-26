@@ -1,0 +1,10 @@
+{
+  "name": "ChargeWay",
+  "short_name": "ChargeWay",
+  "description": "Find, book and pay for EV charging.",
+  "start_url": "/chargers",
+  "display": "standalone",
+  "background_color": "#050807",
+  "theme_color": "#050807",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

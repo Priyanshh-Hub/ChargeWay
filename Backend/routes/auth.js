@@ -1,6 +1,7 @@
 const express = require("express");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const { buildPorts } = require("../utils/chargerPorts");
 const User = require("../models/User");
 const Station = require("../models/Station");
 const { verifyToken, JWT_SECRET } = require("../middleware/auth");
@@ -39,7 +40,7 @@ router.post("/register", validate(registerSchema), async (req, res) => {
       name, email: emailAddr, phone, password, role,
       stationName, stationAddress, businessName, businessType,
       stationLat, stationLng,
-      stationPricePerKwh, stationFacilities, stationChargers,
+      stationPricePerKwh, stationFacilities, stationChargerSpecs,
     } = req.body;
 
     const existing = await User.findOne({ email: emailAddr.toLowerCase().trim() });
@@ -70,15 +71,21 @@ router.post("/register", validate(registerSchema), async (req, res) => {
         lat: stationLat || 20.5937,
         lng: stationLng || 78.9629,
         managerId: user._id,
-        chargers: stationChargers && stationChargers.length > 0
-          ? stationChargers
-          : [
-              { id: 1, status: "Available", type: "DC Fast", power: 50 },
-              { id: 2, status: "Available", type: "AC Slow", power: 7 },
-            ],
+        // The browser sends specs (type, power, how many chargers, guns per
+        // charger); the server builds the individual guns.
+        chargers: (() => {
+          const built = buildPorts(
+            Array.isArray(stationChargerSpecs) && stationChargerSpecs.length > 0
+              ? stationChargerSpecs
+              : [{ type: "DC Fast", power: 50, count: 1, gunsPerCharger: 2 }, { type: "AC Slow", power: 7, count: 1, gunsPerCharger: 2 }]
+          );
+          if (built.error) { const e = new Error(built.error); e.status = 400; throw e; }
+          return built.ports;
+        })(),
         price_per_kwh: stationPricePerKwh || 18,
         facilities: stationFacilities || [],
         status: "Offline",
+        businessModel: "independent",   // self-serve listing = Independent Partner
         networkType: "Partner",
         approvalStatus: "Pending",
         businessName: businessName?.trim() || stationName,
@@ -112,6 +119,7 @@ router.post("/register", validate(registerSchema), async (req, res) => {
       ...(isDev && !sent && { devVerifyUrl: verifyUrl }),
     });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     logger.error({ err }, "Register error");
     res.status(500).json({ error: err.message });
   }
@@ -127,6 +135,16 @@ router.post("/login", loginLimiter, validate(loginSchema), async (req, res) => {
 
     if (!user.isActive) {
       return res.status(403).json({ error: "This account has been suspended. Contact support for help.", code: "ACCOUNT_SUSPENDED" });
+    }
+
+    // An invited staff member hasn't chosen a password yet — there is
+    // nothing to compare against, so fail with a message that actually
+    // tells them what to do instead of a generic "invalid credentials".
+    if (user.accountState === "INVITED") {
+      return res.status(403).json({
+        error: "This account hasn't been activated yet. Open the invitation link you were sent to set your password.",
+        code: "INVITE_PENDING",
+      });
     }
 
     if (user.authProvider === "google" && !user.password) {
@@ -210,7 +228,16 @@ router.get("/me", verifyToken, async (req, res) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ error: "User not found" });
     if (!user.isActive) return res.status(403).json({ error: "This account has been suspended.", code: "ACCOUNT_SUSPENDED" });
-    res.json({ user: user.toSafeJSON() });
+    const safe = user.toSafeJSON();
+    // Station Managers: do they own any station (earn and see money), or only run stations for someone else?
+    // The sidebar uses this to hide money screens (Analytics) from appointed managers.
+    if (user.role === "Station Manager") {
+      const { ownerQuery } = require("../utils/stationAccess");
+      const Station = require("../models/Station");
+      safe.ownsStations = !!(await Station.exists(ownerQuery(user._id)));
+      safe.managesStations = !!(await Station.exists({ managerId: user._id }));
+    }
+    res.json({ user: safe });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -306,6 +333,66 @@ router.post("/reset-password", validate(resetPasswordSchema), async (req, res) =
     await user.save();
 
     res.json({ message: "Password reset successfully. You can now log in." });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/auth/bootstrap-admin — creates the very first Admin account on
+// a fresh production database. Public registration deliberately can never
+// create an Admin (see registerSchema in middleware/validate.js — Admin
+// isn't in the allowed role enum, closing a real privilege-escalation
+// bug), and /api/seed refuses to run in production at all since it wipes
+// and replaces the entire database with demo data. That's correct
+// behaviour for both — but it leaves a genuine gap: a brand-new
+// production deployment has NO way to create its first Admin account at
+// all. This fills that gap without either problem:
+//   - Refuses outright once ANY Admin already exists — self-limiting, so
+//     it's safe to leave deployed permanently rather than needing to be
+//     removed after first use.
+//   - Touches nothing else in the database — no wiping, no demo stations
+//     or bookings, unlike /api/seed.
+//   - Requires BOOTSTRAP_ADMIN_SECRET to match if it's set, the same
+//     defense-in-depth pattern as SEED_SECRET. Strongly recommended in
+//     production; without it, anyone who finds this URL before you
+//     create your first Admin could claim it.
+router.post("/bootstrap-admin", async (req, res) => {
+  try {
+    const existingAdminCount = await User.countDocuments({ role: "Admin" });
+    if (existingAdminCount > 0) {
+      return res.status(403).json({ error: "An Admin account already exists. This endpoint only works once, for the very first Admin." });
+    }
+
+    const expectedSecret = process.env.BOOTSTRAP_ADMIN_SECRET;
+    if (expectedSecret) {
+      const provided = req.headers["x-bootstrap-secret"] || req.body?.secret;
+      if (provided !== expectedSecret) {
+        return res.status(401).json({ error: "Invalid or missing bootstrap secret. Pass it as header 'x-bootstrap-secret'." });
+      }
+    } else {
+      logger.warn("BOOTSTRAP_ADMIN_SECRET is not set — /api/auth/bootstrap-admin is unauthenticated until the first Admin is created. Set it before deploying anywhere reachable.");
+    }
+
+    const { name, email: emailAddr, password } = req.body;
+    if (!name?.trim() || !emailAddr?.trim() || !password || password.length < 8) {
+      return res.status(400).json({ error: "Name, email, and a password of at least 8 characters are required." });
+    }
+
+    const existing = await User.findOne({ email: emailAddr.trim().toLowerCase() });
+    if (existing) return res.status(409).json({ error: "An account with this email already exists — log in and it can be promoted to Admin directly in the database instead." });
+
+    const admin = new User({
+      name: name.trim(),
+      email: emailAddr.trim().toLowerCase(),
+      password,
+      role: "Admin",
+      isVerified: true,
+    });
+    await admin.save();
+
+    const token = makeToken(admin);
+    setAuthCookie(res, token);
+    res.status(201).json({ message: "First Admin account created.", token, user: admin.toSafeJSON() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

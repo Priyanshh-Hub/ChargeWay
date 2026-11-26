@@ -13,8 +13,11 @@ const PAINT = {
   green:   ["#15803d", "#4ade80"],
   yellow:  ["#a16207", "#facc15"],
   silver:  ["#64748b", "#cbd5e1"],
+  orange:  ["#c2410c", "#fb923c"],
+  maroon:  ["#450a0a", "#991b1b"],
+  brown:   ["#451a03", "#a16207"],
 };
-const DEFAULT_PAINT = ["#5B47E0", "#FF8A3D"];
+const DEFAULT_PAINT = ["#12B5CB", "#22E07A"];
 
 const getPaint = (colorName = "") => PAINT[colorName.toLowerCase().trim()] || DEFAULT_PAINT;
 
@@ -34,7 +37,7 @@ const VehicleVisual = ({ color, connectorType = "CCS2", size = "md", charging = 
 
   return (
     <div className={`relative w-full flex items-center justify-center overflow-hidden ${className}`}
-      style={{ height: h, background: "radial-gradient(ellipse at 50% 60%, rgba(255,138,61,0.10), transparent 70%)" }}>
+      style={{ height: h, background: "radial-gradient(ellipse at 50% 60%, rgba(34,224,122,0.10), transparent 70%)" }}>
       <svg viewBox="0 0 320 160" className="w-full h-full" style={{ maxWidth: 420 }} role="img" aria-label={`Vehicle illustration, ${color || "default"} paint`}>
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -42,8 +45,8 @@ const VehicleVisual = ({ color, connectorType = "CCS2", size = "md", charging = 
             <stop offset="100%" stopColor={dark} />
           </linearGradient>
           <radialGradient id={glowId} cx="50%" cy="90%" r="60%">
-            <stop offset="0%" stopColor="#FF8A3D" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="#FF8A3D" stopOpacity="0" />
+            <stop offset="0%" stopColor="#22E07A" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#22E07A" stopOpacity="0" />
           </radialGradient>
         </defs>
 
@@ -57,7 +60,7 @@ const VehicleVisual = ({ color, connectorType = "CCS2", size = "md", charging = 
         />
         {/* Windshield / cabin glass */}
         <path d="M104 87 L124 63 C129 58 136 55 143 55 L198 55 C205 55 211 58 216 63 L234 87 Z"
-          fill="rgba(15,25,45,0.55)" />
+          fill="rgba(9,16,13,0.55)" />
         {/* Door seam */}
         <line x1="168" y1="88" x2="168" y2="126" stroke="rgba(0,0,0,0.15)" strokeWidth="1.5" />
         {/* Headlight / taillight accents */}
@@ -67,7 +70,7 @@ const VehicleVisual = ({ color, connectorType = "CCS2", size = "md", charging = 
         {/* Wheels */}
         {[92, 234].map((cx) => (
           <g key={cx}>
-            <circle cx={cx} cy="126" r="19" fill="#0b1220" />
+            <circle cx={cx} cy="126" r="19" fill="#0a1410" />
             <circle cx={cx} cy="126" r="19" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="1.5" />
             <circle cx={cx} cy="126" r="9" fill="#1e293b" />
             <circle cx={cx} cy="126" r="3" fill="#475569" />
@@ -76,10 +79,10 @@ const VehicleVisual = ({ color, connectorType = "CCS2", size = "md", charging = 
 
         {/* Charge port + bolt, glows when actively charging */}
         <g transform="translate(198, 74)">
-          <circle r="9" fill="rgba(255,138,61,0.15)" stroke="#FF8A3D" strokeWidth="1.2">
+          <circle r="9" fill="rgba(34,224,122,0.15)" stroke="#22E07A" strokeWidth="1.2">
             {charging && <animate attributeName="r" values="8;11;8" dur="1.4s" repeatCount="indefinite" />}
           </circle>
-          <path d="M1 -4 L-3 1 L0 1 L-1 5 L4 -1 L1 -1 Z" fill="#FF8A3D" />
+          <path d="M1 -4 L-3 1 L0 1 L-1 5 L4 -1 L1 -1 Z" fill="#22E07A" />
         </g>
       </svg>
     </div>

@@ -1,5 +1,43 @@
 # ChargeWay — Changelog
 
+## v20: tested against a real MongoDB
+Ran the API against MongoDB 8.3.7 with 106 automated checks (tools/integration, see its README). Found and fixed:
+- **Only the first booking ever worked.** Booking.invoiceNo defaulted to null under a unique index, so the second booking failed (E11000). Default removed, and a startup repair unsets old nulls (config/db.js).
+- **Station plans followed the manager, not the owner.** With STATION_PLANS_ENFORCED=true an owner who did not manage their independent station never needed Growth for Analytics (utils/stationPlans.js).
+- **Misleading startup log** "Repaired N account(s) with googleId: null" printed on every restart because Mongoose timestamps counted untouched users as modified (config/db.js).
+- Phone check (390px) of 14 public pages: no sideways scrolling or script errors.
+Still untested: real Razorpay payments/refunds/webhooks, Safari, OCPP, email delivery, the browser dashboards against real data.
+
+## v19: free fonts
+- Replaced the unbundled, licensed Coolvetica with free (SIL OFL) fonts bundled through npm: Outfit (site), Unbounded (logo wordmark, weight 600), JetBrains Mono (figures). Google Fonts links removed from index.html.
+- Hollow `.cw-outline` lettering uses Poppins: Outfit and Unbounded have overlapping contours that show as stray lines inside a text stroke.
+- Fixed: the app root in App.jsx forced `system-ui`, so the site font never applied to body text. It now inherits.
+- Not changed: the printable invoice window (InvoicesPage.jsx) still loads Sora from Google Fonts and uses its own older colours.
+
+## Round 6: Audit fixes
+- Dashboard: 30-second persisted banners (booking PIN + quote; charging complete) replace toasts.
+- Dropdowns (notifications, profile, vehicles) now portal-rendered and viewport-clamped.
+- Manager "Rider Reviews" panel with reply; reviews API hardened (id validation, 500-char limit, reply keeps reviewer name).
+- Removed booking-confirmation battery bar and late-fee-flavoured quotes; Cash shows "Amount Due".
+- Home redesigned: all brand images as parallax section backgrounds; added rider How-it-works and Reliability sections.
+- Seed data no longer contains batteryHealth / "Credit Card". Manager dashboard settlement guard.
+- Security: Car Images API key was being returned to the browser inside the image URL. Photos now stream through /api/vehicle-images/photo (validated, rate-limited, cached); debug output redacts secrets.
+- Admin Audit Log page added (backend already recorded entries; nothing displayed them).
+- Franchise leads: input validation, per-IP rate limit, no echo of stored lead, safe ids; franchise image slots; Partner subtitle no longer implies ChargeWay supplies hardware.
+- Express `trust proxy` in production so IP-based rate limits work behind a host proxy.
+- **Charging guns (new):** each charger can have 1–2 guns; riders book a specific gun; partners, admins and managers declare guns per charger; hardware edits apply to the whole charger; bookings snapshot "Charger N · Gun X"; legacy chargers auto-migrate to two guns.
+- **Booking flow fixes found on the real stack:** modal no longer unmounts before redirect; confirmed bookings go straight to Dashboard; scrollable final screen; friendly payment-unavailable message; active booking now loaded from the server; `$elemMatch` on charger claim/release; Get Directions regression fixed; no `/stations/undefined` calls.
+- Registration auto-continues (5s/10s countdown). Reserved chargers now have their own colour (previously styled as Maintenance).
+- **Five business models** (owned / independent / franchise / siteHost / managed): config + capabilities, schema + migration, Partner page & Home, enquiry pipeline, commercial waterfall, model-aware Manager dashboard, rider labels. See BUSINESS_MODELS.md.
+- **Razorpay:** order receipt was ~46 chars (Razorpay max 40) so every order failed; `.env` now loaded from Backend/ regardless of launch folder; quotes/spaces around keys tolerated; real cause logged; Admin "Test Razorpay connection"; wallet no longer says "Test mode" on live keys.
+- New banner quotes; Admin attention overview; Manager daily-tools-first layout; honest rider stats; seed data geography fixed.
+- Vehicle colour + connector pickers (setup, add, edit); Live Session follows the session to its end; auto-continue after sign-up / invite; shorter login welcome with Skip; Charger Setup Guide (incl. buses/trucks); Fleet Optimizer loads real chargers; more quick-fill cities.
+- **Money/security:** cancel is refused unless a booking is Upcoming and not yet charging (it used to accept Completed/running bookings and refund them); a manager can complete only a started session at their own station; refund ledger rows no longer collide with the unique `razorpayPaymentId` index (a successful Razorpay refund was being reported as failed — also in normal cancellation). New fields: `Booking.endedEarly/endedEarlyAt/originalEnergyKwh/originalTotalCost/refundDue`, `Transaction.razorpayRefundId/refundOfPaymentId` (no migration needed).
+- **Real End Session** (`PUT /api/bookings/:id/end-session`): pro-rata bill + partial refund; the dialog shows the bill first.
+- **Business-model flow made real:** settlement statements + payout ledger (cash netted against online, a booking can be settled once), Admin Agreements screen, minimum guarantee, pricing control by model, revenue-by-model analytics, enquiry→station link. Payments hardening (webhook, reconciliation, Pay now, no-show refunds). Fleet Optimizer v2.
+- New fields: `Booking.completedAt/settlementId/businessModelAtBooking`, `Settlement` model, `FranchiseLead.stationId`. Dev seed now also clears settlements and agreements. No migration needed for existing data.
+- See WHERE_TO_CLICK.md for locations and test status.
+
 ## Round 5: Sidebar Dashboard, Expanded EV Catalog, Razorpay Integration
 
 ### Sidebar app shell (replaces top nav)

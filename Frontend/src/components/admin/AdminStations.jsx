@@ -5,6 +5,9 @@ import { api, serverImg } from '../../api/api';
 import { GlassCard, Badge, Btn, Spinner } from '../ui/index';
 import Icon from '../ui/Icon';
 
+import { groupUnits, countUnits, portLabel } from '../../utils/chargers';
+import ChargerSetupGuide from '../commercial/ChargerSetupGuide';
+import { BUSINESS_MODELS, MODEL_KEYS, modelOf, modelKeyOf } from '../../config/businessModels';
 const COMMON_FACILITIES = [
   "WiFi", "Restroom", "Parking", "CCTV", "Cafeteria",
   "Air Conditioning", "Waiting Area", "EV Shop", "Car Wash", "Security Guard"
@@ -25,9 +28,21 @@ const AdminStations = () => {
   // ChargeWay-owned station directly, whether under an existing manager
   // (e.g. one manager running stations in two states) or a brand-new one.
   const [createOpen,    setCreateOpen]    = useState(false);
-  const [createForm,    setCreateForm]    = useState({ name: '', address: '', lat: '', lng: '', price_per_kwh: '18', networkType: 'Owned' });
+  const [createForm,    setCreateForm]    = useState({ name: '', address: '', lat: '', lng: '', price_per_kwh: '18', businessModel: 'owned' });
+  // Charger bays for the new station — without this, a station gets
+  // created with an empty chargers array and a manager has literally
+  // nothing to manage on their dashboard (this is the exact gap that
+  // caused "no way to decide charger bay or not" for a newly created
+  // station).
+  const [createChargers, setCreateChargers] = useState([{ type: "DC Fast", power: "50", count: "2", guns: "2" }]);
+  const chargerTypeOptions = ["DC Fast", "AC Slow", "DC Ultra-Fast", "AC Level 2"];
+  const addChargerRow    = () => setCreateChargers(p => [...p, { type: "DC Fast", power: "50", count: "1", guns: "2" }]);
+  const removeChargerRow = (i) => setCreateChargers(p => p.filter((_, idx) => idx !== i));
+  const updateChargerRow = (i, k, v) => setCreateChargers(p => p.map((c, idx) => idx === i ? { ...c, [k]: v } : c));
   const [managerMode,   setManagerMode]   = useState('existing'); // 'existing' | 'new'
+  const [fromLead,      setFromLead]      = useState(null);       // enquiry this station is being created from
   const [selectedMgrId, setSelectedMgrId] = useState('');
+  const [selectedOwnerId, setSelectedOwnerId] = useState('');   // blank = the manager is also the owner
   const [newMgrName,    setNewMgrName]    = useState('');
   const [newMgrEmail,   setNewMgrEmail]   = useState('');
   const [creating,      setCreating]      = useState(false);
@@ -100,14 +115,15 @@ const AdminStations = () => {
     setDecidingId(null);
   };
 
-  const toggleNetworkType = async (station) => {
-    const next = station.networkType === "Partner" ? "Owned" : "Partner";
-    const res = await api.put(`/stations/${station._id}/edit`, { networkType: next });
+  // Reclassify a station into one of the five business models. The server
+  // derives the legacy Owned/Partner flag from the model; Admin only.
+  const changeBusinessModel = async (station, businessModel) => {
+    const res = await api.put(`/stations/${station._id}/edit`, { businessModel });
     if (res.ok) {
-      setStations(prev => prev.map(s => s._id === station._id ? { ...s, networkType: next } : s));
-      toast.success(`${station.name} is now ${next === "Partner" ? "a Partner station" : "ChargeWay-owned"}.`);
+      setStations(prev => prev.map(s => s._id === station._id ? { ...s, businessModel, networkType: res.data.station?.networkType ?? s.networkType } : s));
+      toast.success(`${station.name} is now "${BUSINESS_MODELS[businessModel].label}".`);
     } else {
-      toast.error(res.error || "Couldn't update network type");
+      toast.error(res.error || "Couldn't change the business model");
     }
   };
   useEffect(() => { load(); loadApplications(); }, []);
@@ -121,6 +137,7 @@ const AdminStations = () => {
       price_per_kwh: s.price_per_kwh,
       status:        s.status,
       managerId:     s.managerId?._id || s.managerId || '',
+      ownerId:       s.ownerId?._id || s.ownerId || '',
     });
     setFacilities(s.facilities || []);
     setSaveMsg('');
@@ -141,6 +158,7 @@ const AdminStations = () => {
       price_per_kwh: parseFloat(editForm.price_per_kwh),
       facilities,
       managerId:     editForm.managerId,
+      ownerId:       editForm.ownerId || null,
     };
     const res = await api.put(`/stations/${editTarget._id}/edit`, payload);
     if (res.ok) {
@@ -180,7 +198,7 @@ const AdminStations = () => {
       <input type={type} value={editForm[key] ?? ''} placeholder={placeholder}
         onChange={e => setEditForm(p => ({ ...p, [key]: e.target.value }))}
         className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border transition-all"
-        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
     </div>
   );
 
@@ -190,12 +208,26 @@ const AdminStations = () => {
       <input type={type} value={createForm[key] ?? ''} placeholder={placeholder}
         onChange={e => setCreateForm(p => ({ ...p, [key]: e.target.value }))}
         className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border transition-all"
-        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
     </div>
   );
 
+  // Arriving from Partner Enquiries -> "Create station": open the form pre-filled.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("cw_create_from_lead");
+      if (!raw) return;
+      sessionStorage.removeItem("cw_create_from_lead");
+      const h = JSON.parse(raw);
+      setFromLead(h.leadId);
+      setCreateForm(f => ({ ...f, name: h.name || f.name, businessModel: h.businessModel || f.businessModel }));
+      setCreateOpen(true);
+    } catch { /* bad handoff: ignore */ }
+  }, []);
+
   const resetCreateForm = () => {
-    setCreateForm({ name: '', address: '', lat: '', lng: '', price_per_kwh: '18', networkType: 'Owned' });
+    setCreateForm({ name: '', address: '', lat: '', lng: '', price_per_kwh: '18', businessModel: 'owned' });
+    setCreateChargers([{ type: "DC Fast", power: "50", count: "2", guns: "2" }]);
     setManagerMode('existing'); setSelectedMgrId(''); setNewMgrName(''); setNewMgrEmail('');
     setCreateMsg(''); setNewCreds(null);
   };
@@ -204,26 +236,46 @@ const AdminStations = () => {
     if (!createForm.name.trim() || !createForm.address.trim() || !createForm.lat || !createForm.lng) {
       setCreateMsg("Name, address, and coordinates are required."); return;
     }
+    if (createChargers.length === 0 || createChargers.every(c => !parseInt(c.count))) {
+      setCreateMsg("Add at least one charger — a station with none gives its manager nothing to manage."); return;
+    }
     setCreating(true); setCreateMsg('');
 
     let managerId = selectedMgrId;
 
-    // New-manager path: create the account first (admin-generated
-    // credentials, no self-service signup), then use its id below.
+    // New-manager path: send an INVITATION (the manager sets their own
+    // password via a one-time link; the admin never sees one), then use
+    // the invited account's id below.
     if (managerMode === 'new') {
       if (!newMgrName.trim() || !newMgrEmail.trim()) {
         setCreateMsg("Manager name and email are required."); setCreating(false); return;
       }
-      const mgrRes = await api.post("/users/create-manager", { name: newMgrName.trim(), email: newMgrEmail.trim() });
-      if (!mgrRes.ok) { setCreateMsg(mgrRes.error || "Couldn't create manager account."); setCreating(false); return; }
-      managerId = mgrRes.data.manager._id;
-      setNewCreds({ email: mgrRes.data.manager.email, tempPassword: mgrRes.data.tempPassword });
-      setManagers(prev => [...prev, mgrRes.data.manager]);
+      // Invitation, not a generated password. The manager sets their own
+      // password via a one-time expiring link, so no password is ever
+      // known to (or transcribed by) the admin — this also removes the
+      // whole class of "admin-set password got mangled" lockouts.
+      const inviteRes = await api.post("/invitations", { name: newMgrName.trim(), email: newMgrEmail.trim(), role: "Station Manager" });
+      if (!inviteRes.ok) { setCreateMsg(inviteRes.error || "Couldn't send the invitation."); setCreating(false); return; }
+      managerId = inviteRes.data.user._id;
+      setNewCreds({
+        email: inviteRes.data.user.email,
+        emailSent: inviteRes.data.emailSent,
+        inviteUrl: inviteRes.data.inviteUrl || null,
+        expiresAt: inviteRes.data.expiresAt,
+      });
+      setManagers(prev => [...prev, inviteRes.data.user]);
     }
 
     if (!managerId) {
       setCreateMsg("Select or create a manager for this station."); setCreating(false); return;
     }
+
+    // Expand the {type, power, count} rows into a flat chargers array
+    // with sequential ids — same expansion Register.jsx uses for the
+    // public partner-signup flow, kept consistent here.
+    const chargerSpecs = createChargers.filter(c => parseInt(c.count) > 0).map(c => ({
+      type: c.type, power: parseFloat(c.power) || 50, count: parseInt(c.count) || 1, gunsPerCharger: parseInt(c.guns) || 2,
+    }));
 
     const stRes = await api.post("/stations", {
       name: createForm.name.trim(),
@@ -231,8 +283,10 @@ const AdminStations = () => {
       lat: parseFloat(createForm.lat),
       lng: parseFloat(createForm.lng),
       price_per_kwh: parseFloat(createForm.price_per_kwh) || 18,
-      networkType: createForm.networkType,
+      businessModel: createForm.businessModel,
       managerId,
+      ownerId: selectedOwnerId && selectedOwnerId !== managerId ? selectedOwnerId : null,
+      chargerSpecs,
     });
 
     if (!stRes.ok) {
@@ -242,6 +296,11 @@ const AdminStations = () => {
     }
 
     setStations(prev => [stRes.data.station, ...prev]);
+    if (fromLead) {
+      const link = await api.put(`/franchise-leads/${fromLead}/link-station`, { stationId: stRes.data.station._id });
+      toast[link.ok ? "success" : "error"](link.ok ? "Enquiry linked to this station and moved to Launch." : "Station created, but couldn't link the enquiry.");
+      setFromLead(null);
+    }
     toast.success(`${createForm.name} created and live.`);
     if (managerMode === 'existing') { resetCreateForm(); setCreateOpen(false); }
     // If a new manager was created, keep the modal open showing the
@@ -296,12 +355,12 @@ const AdminStations = () => {
                       <p className="text-white font-semibold text-sm truncate">{a.businessName || a.name}</p>
                       {a.businessType && <p className="text-[10px] text-slate-500 mt-0.5">{a.businessType}</p>}
                       <p className="text-slate-400 text-xs mt-0.5 truncate">{a.address}</p>
-                      <p className="text-xs text-[#FF8A3D] mt-1">
+                      <p className="text-xs text-[#22E07A] mt-1">
                         Applicant: {a.managerId?.name || "Unknown"} ({a.managerId?.email || "—"})
                       </p>
                       <p className="text-slate-500 text-xs mt-0.5">
-                        ₹{a.price_per_kwh}/kWh · {a.chargers?.length || 0} chargers · applied {new Date(a.createdAt).toLocaleDateString()}
-                        <span className="text-[#FF8A3D] ml-1.5">{expanded ? "▲ Hide details" : "▼ Review details"}</span>
+                        ₹{a.price_per_kwh}/kWh · {countUnits(a.chargers)} chargers / {a.chargers?.length || 0} guns · applied {new Date(a.createdAt).toLocaleDateString()}
+                        <span className="text-[#22E07A] ml-1.5">{expanded ? "▲ Hide details" : "▼ Review details"}</span>
                       </p>
                     </button>
                     <div className="flex gap-2 flex-shrink-0">
@@ -327,7 +386,7 @@ const AdminStations = () => {
                         <p className="text-slate-500 text-[10px] uppercase tracking-wider font-semibold mb-1.5">Location</p>
                         <p className="text-slate-300 text-xs mb-1">Lat {a.lat}, Lng {a.lng}</p>
                         <a href={`https://maps.google.com/?q=${a.lat},${a.lng}`} target="_blank" rel="noreferrer"
-                          className="text-[#FF8A3D] text-xs hover:underline">Open in Google Maps →</a>
+                          className="text-[#22E07A] text-xs hover:underline">Open in Google Maps →</a>
                       </div>
                       <div>
                         <p className="text-slate-500 text-[10px] uppercase tracking-wider font-semibold mb-1.5">Facilities claimed</p>
@@ -340,11 +399,11 @@ const AdminStations = () => {
                         ) : <p className="text-slate-600 text-xs">None listed</p>}
                       </div>
                       <div className="sm:col-span-2">
-                        <p className="text-slate-500 text-[10px] uppercase tracking-wider font-semibold mb-1.5">Chargers claimed ({a.chargers?.length || 0})</p>
+                        <p className="text-slate-500 text-[10px] uppercase tracking-wider font-semibold mb-1.5">Chargers claimed ({countUnits(a.chargers)} · {a.chargers?.length || 0} guns)</p>
                         <div className="flex flex-wrap gap-2">
-                          {(a.chargers || []).map(c => (
-                            <span key={c.id} className="text-xs px-2.5 py-1 rounded-lg text-slate-300 border border-white/10">
-                              #{c.id} · {c.type} · {c.power}kW
+                          {groupUnits(a.chargers).map(u => (
+                            <span key={u.unit} className="text-xs px-2.5 py-1 rounded-lg text-slate-300 border border-white/10">
+                              Charger {u.unit} · {u.type} · {u.power}kW · {u.ports.length} gun{u.ports.length === 1 ? "" : "s"}{u.connectorType ? ` (${u.connectorType})` : ""}
                             </span>
                           ))}
                         </div>
@@ -363,16 +422,16 @@ const AdminStations = () => {
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Icon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search name or address..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#FF8A3D]/50" />
+            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#22E07A]/50" />
         </div>
         <div className="flex gap-2">
           {["All", "Online", "Offline"].map(s => (
             <button key={s} onClick={() => { setStatusFilter(s); setPage(1); }}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all"
               style={{
-                background:  statusFilter === s ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.03)",
-                borderColor: statusFilter === s ? "rgba(255,138,61,0.4)" : "rgba(255,255,255,0.08)",
-                color:       statusFilter === s ? "#FF8A3D" : "#94a3b8",
+                background:  statusFilter === s ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.03)",
+                borderColor: statusFilter === s ? "rgba(34,224,122,0.4)" : "rgba(255,255,255,0.08)",
+                color:       statusFilter === s ? "#22E07A" : "#94a3b8",
               }}>
               {s}
             </button>
@@ -394,15 +453,12 @@ const AdminStations = () => {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-white truncate">{s.name}</h3>
-                    <button onClick={() => toggleNetworkType(s)}
-                      className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 transition-all"
-                      style={{
-                        color: s.networkType === "Partner" ? "#a78bfa" : "#FF8A3D",
-                        background: s.networkType === "Partner" ? "rgba(167,139,250,0.12)" : "rgba(255,138,61,0.12)",
-                      }}
-                      title="Click to reclassify">
-                      {s.networkType === "Partner" ? "🤝 Partner" : "⚡ Owned"}
-                    </button>
+                    <select value={modelKeyOf(s)} onChange={e => changeBusinessModel(s, e.target.value)}
+                      aria-label={`Business model for ${s.name}`} title="Change business model"
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 outline-none cursor-pointer border-0"
+                      style={{ color: modelOf(s).color, background: `${modelOf(s).color}1f` }}>
+                      {MODEL_KEYS.map(k => <option key={k} value={k} style={{ background: "#0a1410", color: "#fff" }}>{BUSINESS_MODELS[k].label}</option>)}
+                    </select>
                     {s.approvalStatus !== "Approved" && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
                         style={{
@@ -415,7 +471,7 @@ const AdminStations = () => {
                   </div>
                   <p className="text-slate-400 text-xs mt-0.5 truncate">{s.address}</p>
                   {s.managerId
-                    ? <p className="text-xs text-[#FF8A3D] mt-0.5">👤 {s.managerId.name || s.managerId}</p>
+                    ? <p className="text-xs text-[#22E07A] mt-0.5">👤 {s.managerId.name || s.managerId}</p>
                     : <p className="text-xs text-yellow-400 mt-0.5">⚠ No manager assigned</p>
                   }
                 </div>
@@ -431,7 +487,7 @@ const AdminStations = () => {
                 {[
                   { l: "Total",    v: s.chargers?.length || 0, c: "#94a3b8" },
                   { l: "Avail",    v: avail,                   c: "#10b981" },
-                  { l: "Charging", v: charg,                   c: "#7C6AE8" },
+                  { l: "Charging", v: charg,                   c: "#2DD4BF" },
                   { l: "Maint",    v: maint,                   c: "#fbbf24" },
                 ].map(i => (
                   <div key={i.l} className="p-2 rounded-lg" style={{ background: "rgba(255,255,255,0.03)" }}>
@@ -451,7 +507,7 @@ const AdminStations = () => {
                   <Icon name="info" className="w-3.5 h-3.5" /> View
                 </Btn>
                 <Btn variant="outline" onClick={() => openEdit(s)} className="flex-1 gap-1.5 text-xs py-2"
-                  style={{ borderColor: "rgba(255,138,61,0.3)", color: "#FF8A3D" }}>
+                  style={{ borderColor: "rgba(34,224,122,0.3)", color: "#22E07A" }}>
                   ✏️ Edit
                 </Btn>
                 <Btn variant="danger" onClick={() => setConfirmDel(s)} className="flex-1 gap-1.5 text-xs py-2">
@@ -475,7 +531,7 @@ const AdminStations = () => {
             {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
               <button key={p} onClick={() => setPage(p)}
                 className="w-8 h-8 rounded-lg text-xs font-semibold flex items-center justify-center transition-all"
-                style={p === page ? { background: "rgba(255,138,61,0.15)", color: "#FF8A3D" } : { color: "#64748b" }}>
+                style={p === page ? { background: "rgba(34,224,122,0.15)", color: "#22E07A" } : { color: "#64748b" }}>
                 {p}
               </button>
             ))}
@@ -532,17 +588,17 @@ const AdminStations = () => {
                 </div>
 
                 <div className="mb-4">
-                  <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-2">Chargers ({selected.chargers?.length})</p>
+                  <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-2">Chargers ({countUnits(selected.chargers)} · {selected.chargers?.length || 0} guns)</p>
                   <div className="grid grid-cols-2 gap-2">
                     {selected.chargers?.map(c => {
-                      const colors = { Available: "#10b981", Charging: "#7C6AE8", Maintenance: "#fbbf24" };
+                      const colors = { Available: "#10b981", Reserved: "#22E07A", Charging: "#2DD4BF", Maintenance: "#fbbf24" };
                       return (
                         <div key={c.id} className="p-2 rounded-lg flex items-center gap-2"
                           style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
                           <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: colors[c.status] || "#94a3b8" }} />
                           <div className="min-w-0">
-                            <p className="text-white text-xs font-semibold">#{c.id} · {c.power}kW</p>
-                            <p className="text-slate-500 text-xs truncate">{c.type}</p>
+                            <p className="text-white text-xs font-semibold">{portLabel(c)} · {c.power}kW</p>
+                            <p className="text-slate-500 text-xs truncate">{c.type}{c.connectorType ? ` · ${c.connectorType}` : ""} · {c.status}</p>
                           </div>
                         </div>
                       );
@@ -555,8 +611,8 @@ const AdminStations = () => {
                     <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-2">Facilities</p>
                     <div className="flex flex-wrap gap-2">
                       {selected.facilities.map(f => (
-                        <span key={f} className="text-xs px-2.5 py-1 rounded-full border border-[#FF8A3D]/20 text-[#FF8A3D]"
-                          style={{ background: "rgba(255,138,61,0.08)" }}>{f}</span>
+                        <span key={f} className="text-xs px-2.5 py-1 rounded-full border border-[#22E07A]/20 text-[#22E07A]"
+                          style={{ background: "rgba(34,224,122,0.08)" }}>{f}</span>
                       ))}
                     </div>
                   </div>
@@ -564,7 +620,7 @@ const AdminStations = () => {
 
                 <div className="flex gap-3">
                   <Btn variant="outline" onClick={() => openEdit(selected)} className="flex-1 gap-2"
-                    style={{ borderColor: "rgba(255,138,61,0.3)", color: "#FF8A3D" }}>
+                    style={{ borderColor: "rgba(34,224,122,0.3)", color: "#22E07A" }}>
                     ✏️ Edit Station
                   </Btn>
                   <Btn variant="danger" onClick={() => { setConfirmDel(selected); setSelected(null); }} className="flex-1 gap-2">
@@ -617,7 +673,7 @@ const AdminStations = () => {
                   </div>
                   <div className="flex items-center gap-2 text-xs text-slate-500">
                     <span>💡</span>
-                    <span>Find lat/lng: Go to <a href="https://maps.google.com" target="_blank" rel="noreferrer" className="text-[#FF8A3D] hover:underline">maps.google.com</a> → right-click on location → copy coordinates</span>
+                    <span>Find lat/lng: Go to <a href="https://maps.google.com" target="_blank" rel="noreferrer" className="text-[#22E07A] hover:underline">maps.google.com</a> → right-click on location → copy coordinates</span>
                   </div>
 
                   {/* Price & Status */}
@@ -628,7 +684,7 @@ const AdminStations = () => {
                       <select value={editForm.status || "Online"}
                         onChange={e => setEditForm(p => ({ ...p, status: e.target.value }))}
                         className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
-                        style={{ background: "rgba(30,40,60,1)", borderColor: "rgba(255,138,61,0.3)" }}>
+                        style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(34,224,122,0.3)" }}>
                         <option>Online</option>
                         <option>Offline</option>
                       </select>
@@ -643,7 +699,7 @@ const AdminStations = () => {
                     <select value={editForm.managerId || ''}
                       onChange={e => setEditForm(p => ({ ...p, managerId: e.target.value }))}
                       className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
-                      style={{ background: "rgba(30,40,60,1)", borderColor: editForm.managerId ? "rgba(255,138,61,0.3)" : "rgba(239,68,68,0.4)" }}>
+                      style={{ background: "rgba(24,34,29,1)", borderColor: editForm.managerId ? "rgba(34,224,122,0.3)" : "rgba(239,68,68,0.4)" }}>
                       <option value="" disabled>— Select a manager (required) —</option>
                       {managers.map(m => (
                         <option key={m._id} value={m._id}>{m.name} ({m.email})</option>
@@ -655,6 +711,16 @@ const AdminStations = () => {
                     {managers.length === 0 && (
                       <p className="text-yellow-400 text-xs mt-1">No Station Manager accounts exist yet — create one before assigning.</p>
                     )}
+                  </div>
+
+                  <div>
+                    <label className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-1.5 block">Owner (only if different from the manager)</label>
+                    <select value={editForm.ownerId || ''} onChange={e => setEditForm(p => ({ ...p, ownerId: e.target.value }))}
+                      className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border border-white/10" style={{ background: "rgba(24,34,29,1)" }}>
+                      <option value="">Same as the manager (owner-operator)</option>
+                      {managers.filter(m => m._id !== editForm.managerId).map(m => <option key={m._id} value={m._id}>{m.name} ({m.email})</option>)}
+                    </select>
+                    <p className="text-[11px] text-slate-500 mt-1">The owner sees revenue and statements. An appointed manager runs check-ins and faults but does not see the money.</p>
                   </div>
 
                   {/* Facilities */}
@@ -669,9 +735,9 @@ const AdminStations = () => {
                           <button key={f} onClick={() => toggleFacility(f)}
                             className="px-3 py-1.5 rounded-full text-xs font-semibold border transition-all"
                             style={{
-                              background:  active ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.04)",
-                              borderColor: active ? "rgba(255,138,61,0.5)"  : "rgba(255,255,255,0.1)",
-                              color:       active ? "#FF8A3D"               : "#64748b",
+                              background:  active ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.04)",
+                              borderColor: active ? "rgba(34,224,122,0.5)"  : "rgba(255,255,255,0.1)",
+                              color:       active ? "#22E07A"               : "#64748b",
                             }}>
                             {active ? "✓ " : "+ "}{f}
                           </button>
@@ -686,7 +752,7 @@ const AdminStations = () => {
                         style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
                       <button onClick={addCustomFacility}
                         className="px-4 py-2.5 rounded-xl text-sm font-semibold"
-                        style={{ background: "rgba(255,138,61,0.15)", border: "1px solid rgba(255,138,61,0.3)", color: "#FF8A3D" }}>
+                        style={{ background: "rgba(34,224,122,0.15)", border: "1px solid rgba(34,224,122,0.3)", color: "#22E07A" }}>
                         Add
                       </button>
                     </div>
@@ -697,7 +763,7 @@ const AdminStations = () => {
                             style={{ background: "rgba(168,85,247,0.15)", border: "1px solid rgba(168,85,247,0.3)", color: "#c084fc" }}>
                             {f}
                             <button onClick={() => setFacilities(prev => prev.filter(x => x !== f))}
-                              className="text-purple-400 hover:text-red-400 transition-colors font-bold">×</button>
+                              className="text-teal-400 hover:text-red-400 transition-colors font-bold">×</button>
                           </span>
                         ))}
                       </div>
@@ -804,18 +870,41 @@ const AdminStations = () => {
                 {newCreds ? (
                   <div className="space-y-4">
                     <div className="p-4 rounded-xl" style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)" }}>
-                      <p className="text-emerald-400 font-semibold text-sm mb-3">✓ Manager account created</p>
-                      <p className="text-slate-400 text-xs mb-1">Email</p>
+                      <p className="text-emerald-400 font-semibold text-sm mb-3">✓ Invitation created</p>
+                      <p className="text-slate-400 text-xs mb-1">Invited</p>
                       <p className="text-white font-mono text-sm mb-3">{newCreds.email}</p>
-                      <p className="text-slate-400 text-xs mb-1">Temporary password</p>
-                      <div className="flex items-center gap-2">
-                        <p className="text-white font-mono text-lg font-bold tracking-wide">{newCreds.tempPassword}</p>
-                        <button onClick={() => { navigator.clipboard.writeText(newCreds.tempPassword); toast.success("Copied"); }}
-                          className="text-xs px-2.5 py-1 rounded-lg text-[#FF8A3D]" style={{ background: "rgba(255,138,61,0.12)" }}>
-                          Copy
-                        </button>
-                      </div>
-                      <p className="text-amber-400 text-xs mt-3">⚠️ This password won't be shown again — copy it and share it with the manager now.</p>
+
+                      {newCreds.emailSent ? (
+                        <p className="text-slate-300 text-xs">
+                          An invitation email has been sent. They'll set their own password from the link —
+                          you won't see it, and nobody needs to transcribe it.
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-amber-400 text-xs mb-2">
+                            Email isn't configured on this server, so send them this link yourself:
+                          </p>
+                          {newCreds.inviteUrl ? (
+                            <div className="flex items-start gap-2">
+                              <p className="text-white font-mono text-[11px] break-all flex-1">{newCreds.inviteUrl}</p>
+                              <button onClick={() => { navigator.clipboard.writeText(newCreds.inviteUrl); toast.success("Copied"); }}
+                                className="text-xs px-2.5 py-1 rounded-lg text-[#22E07A] flex-shrink-0" style={{ background: "rgba(34,224,122,0.12)" }}>
+                                Copy
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-slate-400 text-xs">
+                              The link is in the server logs (it's hidden here in production for security).
+                            </p>
+                          )}
+                        </>
+                      )}
+
+                      {newCreds.expiresAt && (
+                        <p className="text-slate-500 text-xs mt-3">
+                          Expires {new Date(newCreds.expiresAt).toLocaleString()} — after that you'll need to re-invite them.
+                        </p>
+                      )}
                     </div>
                     <Btn onClick={() => { setCreateOpen(false); resetCreateForm(); }} className="w-full">Done</Btn>
                   </div>
@@ -832,14 +921,54 @@ const AdminStations = () => {
                     <div className="grid grid-cols-2 gap-4">
                       {createField("Price per kWh (₹)", "price_per_kwh", "number", "e.g. 18")}
                       <div>
-                        <label className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-1.5 block">Network Type</label>
-                        <select value={createForm.networkType} onChange={e => setCreateForm(p => ({ ...p, networkType: e.target.value }))}
+                        <label htmlFor="create-model" className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-1.5 block">Business model</label>
+                        <select id="create-model" value={createForm.businessModel} onChange={e => setCreateForm(p => ({ ...p, businessModel: e.target.value }))}
                           className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
-                          style={{ background: "rgba(30,40,60,1)", borderColor: "rgba(255,138,61,0.3)" }}>
-                          <option value="Owned">⚡ Owned</option>
-                          <option value="Partner">🤝 Partner</option>
+                          style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(34,224,122,0.3)" }}>
+                          {MODEL_KEYS.map(k => <option key={k} value={k}>{BUSINESS_MODELS[k].label}</option>)}
                         </select>
                       </div>
+                    </div>
+
+                    {/* Charger bays — without this, the station saves with
+                        an empty chargers array and its manager has
+                        nothing to manage. */}
+                    <div className="pt-2 border-t border-white/10">
+                      <details className="mb-3 rounded-xl border border-white/10 p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+                          <summary className="cursor-pointer text-xs font-semibold text-[#22E07A]">Need help choosing? Open the setup guide</summary>
+                          <div className="mt-3"><ChargerSetupGuide onApply={(row) => setCreateChargers([row])} /></div>
+                        </details>
+                        <label className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-2 block">Charger Bays <span className="normal-case font-normal text-slate-600">(qty = physical chargers; a gun is one charging cable)</span></label>
+                      <div className="space-y-2">
+                        {createChargers.map((c, i) => (
+                          <div key={i} className="flex items-center gap-2">
+                            <select value={c.type} onChange={e => updateChargerRow(i, 'type', e.target.value)}
+                              className="flex-1 rounded-lg px-3 py-2 text-white text-xs outline-none border"
+                              style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+                              {chargerTypeOptions.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                            <input type="number" value={c.power} onChange={e => updateChargerRow(i, 'power', e.target.value)}
+                              placeholder="kW" className="w-20 rounded-lg px-3 py-2 text-white text-xs outline-none border cw-figure"
+                              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
+                            <input type="number" min="1" value={c.count} onChange={e => updateChargerRow(i, 'count', e.target.value)}
+                              placeholder="Qty" className="w-16 rounded-lg px-3 py-2 text-white text-xs outline-none border cw-figure"
+                              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
+                            <select value={c.guns} onChange={e => updateChargerRow(i, 'guns', e.target.value)} aria-label="Guns per charger"
+                              className="w-24 rounded-lg px-2 py-2 text-white text-xs outline-none border"
+                              style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+                              <option value="1">1 gun</option>
+                              <option value="2">2 guns</option>
+                            </select>
+                            {createChargers.length > 1 && (
+                              <button onClick={() => removeChargerRow(i)} className="text-slate-500 hover:text-red-400 flex-shrink-0 px-1">✕</button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <button onClick={addChargerRow} className="text-[#22E07A] text-xs font-semibold mt-2 hover:underline">+ Add another type</button>
+                      <p className="text-slate-500 text-xs mt-2">
+                        Total: <span className="text-[#22E07A] font-bold cw-figure">{createChargers.reduce((s, c) => s + (parseInt(c.count) || 0), 0)}</span> chargers · <span className="text-[#22E07A] font-bold cw-figure">{createChargers.reduce((s, c) => s + (parseInt(c.count) || 0) * (parseInt(c.guns) || 1), 0)}</span> bookable guns
+                      </p>
                     </div>
 
                     {/* Manager assignment */}
@@ -849,18 +978,18 @@ const AdminStations = () => {
                         <button onClick={() => setManagerMode('existing')}
                           className="flex-1 py-2 rounded-lg text-xs font-semibold border transition-all"
                           style={{
-                            background:  managerMode === 'existing' ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.03)",
-                            borderColor: managerMode === 'existing' ? "rgba(255,138,61,0.4)"  : "rgba(255,255,255,0.1)",
-                            color:       managerMode === 'existing' ? "#FF8A3D" : "#64748b",
+                            background:  managerMode === 'existing' ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.03)",
+                            borderColor: managerMode === 'existing' ? "rgba(34,224,122,0.4)"  : "rgba(255,255,255,0.1)",
+                            color:       managerMode === 'existing' ? "#22E07A" : "#64748b",
                           }}>
                           Use Existing Manager
                         </button>
                         <button onClick={() => setManagerMode('new')}
                           className="flex-1 py-2 rounded-lg text-xs font-semibold border transition-all"
                           style={{
-                            background:  managerMode === 'new' ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.03)",
-                            borderColor: managerMode === 'new' ? "rgba(255,138,61,0.4)"  : "rgba(255,255,255,0.1)",
-                            color:       managerMode === 'new' ? "#FF8A3D" : "#64748b",
+                            background:  managerMode === 'new' ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.03)",
+                            borderColor: managerMode === 'new' ? "rgba(34,224,122,0.4)"  : "rgba(255,255,255,0.1)",
+                            color:       managerMode === 'new' ? "#22E07A" : "#64748b",
                           }}>
                           Create New Manager
                         </button>
@@ -870,29 +999,36 @@ const AdminStations = () => {
                         <div>
                           <select value={selectedMgrId} onChange={e => setSelectedMgrId(e.target.value)}
                             className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
-                            style={{ background: "rgba(30,40,60,1)", borderColor: selectedMgrId ? "rgba(255,138,61,0.3)" : "rgba(239,68,68,0.4)" }}>
+                            style={{ background: "rgba(24,34,29,1)", borderColor: selectedMgrId ? "rgba(34,224,122,0.3)" : "rgba(239,68,68,0.4)" }}>
                             <option value="" disabled>— Select a manager —</option>
-                            {managers.map(m => <option key={m._id} value={m._id}>{m.name} ({m.email})</option>)}
+                            {managers.map(m => <option key={m._id} value={m._id}>{m.name} ({m.email}){m.accountState === "INVITED" ? " — invite pending" : ""}</option>)}
                           </select>
                           <p className="text-slate-500 text-xs mt-1.5">
                             One manager can run multiple stations — pick the same person again for a second location in a new city or state.
                           </p>
                           {managers.length === 0 && <p className="text-yellow-400 text-xs mt-1">No managers exist yet — switch to "Create New Manager".</p>}
+                          <div className="mt-3">
+                            <label className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-1.5 block">Owner (only if different from the manager)</label>
+                            <select value={selectedOwnerId} onChange={e => setSelectedOwnerId(e.target.value)} className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border border-white/10" style={{ background: "rgba(24,34,29,1)" }}>
+                              <option value="">Same as the manager (owner-operator)</option>
+                              {managers.filter(m => m._id !== selectedMgrId).map(m => <option key={m._id} value={m._id}>{m.name} ({m.email})</option>)}
+                            </select>
+                          </div>
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <input value={newMgrName} onChange={e => setNewMgrName(e.target.value)} placeholder="Manager's full name"
                               className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
-                              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+                              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
                           </div>
                           <div>
                             <input value={newMgrEmail} onChange={e => setNewMgrEmail(e.target.value)} type="email" placeholder="manager@email.com"
                               className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
-                              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+                              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
                           </div>
                           <p className="text-slate-500 text-xs sm:col-span-2">
-                            We'll generate a login password and show it to you once — share it with the manager yourself.
+                            We'll email them a secure invitation link. They set their own password — you never see or handle it.
                           </p>
                         </div>
                       )}

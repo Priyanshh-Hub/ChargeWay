@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../api/api';
 import { GlassCard, Spinner, StatCard } from '../ui/index';
 
+import { bookingChargerLabel } from '../../utils/chargers';
 const ManagerAnalytics = ({ user }) => {
   const [stations, setStations] = useState([]); // ALL stations assigned to this manager
   const [activeIdx, setActiveIdx] = useState(0);
@@ -69,8 +70,8 @@ const ManagerAnalytics = ({ user }) => {
   });
 
   const recentBookings     = [...stationBookings].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 5);
-  const statusColors       = { Available: "#10b981", Charging: "#7C6AE8", Maintenance: "#fbbf24" };
-  const bookingStatusColor = { Completed: "#10b981", Upcoming: "#7C6AE8", Cancelled: "#ef4444" };
+  const statusColors       = { Available: "#10b981", Charging: "#2DD4BF", Maintenance: "#fbbf24" };
+  const bookingStatusColor = { Completed: "#10b981", Upcoming: "#2DD4BF", Cancelled: "#ef4444" };
 
   return (
     <div className="space-y-8">
@@ -83,9 +84,9 @@ const ManagerAnalytics = ({ user }) => {
             <button key={s._id} onClick={() => setActiveIdx(i)}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold border transition-all"
               style={{
-                background:  i === activeIdx ? "rgba(255,138,61,0.15)"  : "rgba(255,255,255,0.04)",
-                borderColor: i === activeIdx ? "rgba(255,138,61,0.5)"   : "rgba(255,255,255,0.1)",
-                color:       i === activeIdx ? "#FF8A3D"                : "#64748b",
+                background:  i === activeIdx ? "rgba(34,224,122,0.15)"  : "rgba(255,255,255,0.04)",
+                borderColor: i === activeIdx ? "rgba(34,224,122,0.5)"   : "rgba(255,255,255,0.1)",
+                color:       i === activeIdx ? "#22E07A"                : "#64748b",
               }}>
               <span className={`w-2 h-2 rounded-full ${s.status === "Online" ? "bg-green-400" : "bg-red-400"}`} />
               {s.name}
@@ -112,9 +113,9 @@ const ManagerAnalytics = ({ user }) => {
 
       {/* Stat Cards — all from THIS station only */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="My Revenue"       value={`₹${revenue.toFixed(0)}`}         icon="bolt"     color="#FF8A3D" />
+        <StatCard label="My Revenue"       value={`₹${revenue.toFixed(0)}`}         icon="bolt"     color="#22E07A" />
         <StatCard label="Total Sessions"   value={completed.length}                  icon="booking"  color="#10b981" />
-        <StatCard label="Energy Delivered" value={`${totalEnergy.toFixed(1)} kWh`}   icon="bolt"     color="#a78bfa" />
+        <StatCard label="Energy Delivered" value={`${totalEnergy.toFixed(1)} kWh`}   icon="bolt"     color="#5EEAD4" />
         <StatCard label="Avg per Session"  value={`₹${avgPerSession.toFixed(0)}`}    icon="analytics" color="#f59e0b" />
       </div>
 
@@ -122,7 +123,7 @@ const ManagerAnalytics = ({ user }) => {
       <div className="grid grid-cols-3 gap-4">
         {[
           { label: "Completed", count: completed.length, color: "#10b981" },
-          { label: "Upcoming",  count: upcoming.length,  color: "#7C6AE8" },
+          { label: "Upcoming",  count: upcoming.length,  color: "#2DD4BF" },
           { label: "Cancelled", count: cancelled.length, color: "#ef4444" },
         ].map(s => (
           <GlassCard key={s.label} className="p-4 text-center">
@@ -143,7 +144,7 @@ const ManagerAnalytics = ({ user }) => {
                 {monthlyRev[i] > 0 ? `₹${monthlyRev[i].toFixed(0)}` : "—"}
               </p>
               <div className="w-full rounded-t-xl transition-all duration-700 relative overflow-hidden"
-                style={{ height: `${Math.max(8, (monthlyRev[i] / maxRev) * 120)}px`, background: "linear-gradient(180deg,#5B47E0,#FF8A3D)", opacity: monthlyRev[i] === 0 ? 0.2 : 1 }}>
+                style={{ height: `${Math.max(8, (monthlyRev[i] / maxRev) * 120)}px`, background: "linear-gradient(180deg,#12B5CB,#22E07A)", opacity: monthlyRev[i] === 0 ? 0.2 : 1 }}>
                 <div className="absolute inset-0 opacity-30" style={{ background: "linear-gradient(180deg,rgba(255,255,255,0.3),transparent)" }} />
               </div>
               <p className="text-xs text-slate-500">{m}</p>
@@ -161,7 +162,7 @@ const ManagerAnalytics = ({ user }) => {
             <div key={c.id} className="flex items-center gap-4 p-4 rounded-xl border border-white/10"
               style={{ background: "rgba(255,255,255,0.02)" }}>
               <div className="w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm flex-shrink-0"
-                style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)" }}>#{c.id}</div>
+                style={{ background: "linear-gradient(135deg,#12B5CB,#22E07A)" }}>#{c.id}</div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-1">
                   <p className="text-white font-semibold text-sm">{c.type} · {c.power}kW</p>
@@ -173,7 +174,7 @@ const ManagerAnalytics = ({ user }) => {
                 <div className="flex items-center gap-2">
                   <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.08)" }}>
                     <div className="h-full rounded-full"
-                      style={{ width: `${completed.length > 0 ? (c.sessions / completed.length) * 100 : 0}%`, background: "linear-gradient(90deg,#5B47E0,#FF8A3D)" }} />
+                      style={{ width: `${completed.length > 0 ? (c.sessions / completed.length) * 100 : 0}%`, background: "linear-gradient(90deg,#12B5CB,#22E07A)" }} />
                   </div>
                   <span className="text-xs text-slate-500">
                     {completed.length > 0 ? ((c.sessions / completed.length) * 100).toFixed(0) : 0}% usage
@@ -215,10 +216,10 @@ const ManagerAnalytics = ({ user }) => {
                       {b.status}
                     </span>
                   </div>
-                  <p className="text-slate-400 text-xs">Charger #{b.chargerId} · {b.timeSlot} · {b.date}</p>
+                  <p className="text-slate-400 text-xs">{bookingChargerLabel(b)} · {b.timeSlot} · {b.date}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[#FF8A3D] font-bold text-sm">₹{b.totalCost}</p>
+                  <p className="text-[#22E07A] font-bold text-sm">₹{b.totalCost}</p>
                   <p className="text-slate-500 text-xs">{b.energyKwh} kWh</p>
                 </div>
               </div>
@@ -233,8 +234,8 @@ const ManagerAnalytics = ({ user }) => {
           <h3 className="font-bold text-white mb-4">Station Facilities</h3>
           <div className="flex flex-wrap gap-2">
             {station.facilities.map(f => (
-              <span key={f} className="text-sm px-3 py-1.5 rounded-full border border-[#FF8A3D]/20 text-[#FF8A3D]"
-                style={{ background: "rgba(255,138,61,0.08)" }}>✓ {f}</span>
+              <span key={f} className="text-sm px-3 py-1.5 rounded-full border border-[#22E07A]/20 text-[#22E07A]"
+                style={{ background: "rgba(34,224,122,0.08)" }}>✓ {f}</span>
             ))}
           </div>
         </GlassCard>

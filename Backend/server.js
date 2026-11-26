@@ -10,7 +10,11 @@ const fs      = require("fs");
 const cookieParser = require("cookie-parser");
 const pinoHttp = require("pino-http");
 
-dotenv.config();
+// Load Backend/.env no matter which folder the server is started from.
+// (Plain dotenv.config() reads ./.env relative to the launch directory, so
+// starting from the project root or a host's default cwd silently ignores
+// your keys.)
+dotenv.config({ path: require("path").join(__dirname, ".env") });
 
 const { connectDB } = require("./config/db");
 const logger = require("./utils/logger");
@@ -51,9 +55,23 @@ const paymentRoutes   = require("./routes/payments");
 const supportRoutes   = require("./routes/support");
 const notificationRoutes = require("./routes/notifications");
 const platformConfigRoutes = require("./routes/platformConfig");
+const vehicleImagesRoutes = require("./routes/vehicleImages");
+const faultRoutes = require("./routes/faults");
+const invitationRoutes = require("./routes/invitations");
+const agreementRoutes = require("./routes/agreements");
+const franchiseLeadRoutes = require("./routes/franchiseLeads");
+const waitlistRoutes = require("./routes/waitlist");
 
 // ── App Setup ────────────────────────────────────────────────
 const app = express();
+
+// Behind a host's reverse proxy (Render, Railway, Nginx...) req.ip is the proxy's
+// address unless Express is told to trust X-Forwarded-For. Without this, every
+// IP-based rate limiter would treat all visitors as one person.
+// TRUST_PROXY = number of proxy hops (default 1 in production, off in dev).
+if (process.env.NODE_ENV === "production" || process.env.TRUST_PROXY) {
+  app.set("trust proxy", Number(process.env.TRUST_PROXY || 1));
+}
 
 // Set ALLOWED_ORIGINS in .env (comma-separated) for production, e.g.
 // ALLOWED_ORIGINS=https://app.chargeway.com,https://chargeway.com
@@ -79,7 +97,12 @@ app.use(helmet ? helmet({
 }) : (req, res, next) => next());
 app.use(cookieParser());
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/api/health" } }));
-app.use(express.json({ limit: "1mb" }));
+// The webhook signature is computed over the EXACT bytes Razorpay sent, so
+// keep a copy of the raw body for that one route.
+app.use(express.json({
+  limit: "1mb",
+  verify: (req, _res, buf) => { if (req.originalUrl.startsWith("/api/payments/webhook")) req.rawBody = buf; },
+}));
 app.use(express.urlencoded({ extended: true }));
 
 // Serve uploaded images
@@ -101,6 +124,16 @@ app.use("/api/payments",  paymentRoutes);
 app.use("/api/support",   supportRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/platform-config", platformConfigRoutes);
+app.use("/api/vehicle-images", vehicleImagesRoutes);
+app.use("/api/faults", faultRoutes);
+app.use("/api/invitations", invitationRoutes);
+app.use("/api/agreements", agreementRoutes);
+app.use("/api/settlements", require("./routes/settlements"));
+app.use("/api/franchise-leads", franchiseLeadRoutes);
+app.use("/api/waitlist", waitlistRoutes);
+app.use("/api/fleet", require("./routes/fleet"));
+app.use("/api/station-plans", require("./routes/stationPlans"));
+app.use("/api/partner-dashboard", require("./routes/partnerDashboard"));
 app.use("/api",           seedRoute);
 
 // ── Centralized error handler (catches anything a route forgot to try/catch) ──
@@ -116,6 +149,7 @@ const PORT = process.env.PORT || 5000;
 connectDB().then(() => {
   app.listen(PORT, () => {
     logger.info(`🚀 ChargeWay API running at http://localhost:${PORT}`);
+    require("./utils/settlementRunner").startSettlementScheduler();
   });
 }).catch(() => {
   logger.error("Server not started — could not connect to MongoDB. Fix MONGO_URI and restart.");

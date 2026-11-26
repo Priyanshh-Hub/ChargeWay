@@ -27,9 +27,22 @@ const Register = ({ onLogin, onNavigate }) => {
   const [stationDetails, setStationDetails] = useState({
     pricePerKwh: "18",
     facilities: [],
-    chargers: [{ type: "DC Fast", power: "50", count: "2" }],
+    chargers: [{ type: "DC Fast", power: "50", count: "2", guns: "2" }],
   });
+  // After a successful sign-up the rider is moved on automatically (the
+  // Continue button is still there for anyone who wants to go sooner).
   const [registeredUser, setRegisteredUser] = useState(null);
+  const [countdown, setCountdown] = useState(null);
+  useEffect(() => {
+    if (!registeredUser) return;
+    setCountdown(registeredUser.role === "Station Manager" ? 10 : 5);   // partners get longer to read the review notice
+    const id = setInterval(() => setCountdown(c => (c === null ? c : c - 1)), 1000);
+    return () => clearInterval(id);
+  }, [registeredUser]);
+  useEffect(() => {
+    if (registeredUser && countdown === 0) onLogin(registeredUser);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countdown, registeredUser]);
   const [devVerifyUrl, setDevVerifyUrl] = useState("");
   // Shown to a prospective partner before they apply — "where is the
   // discussion of how much ChargeWay charges" was a fair question; this
@@ -123,7 +136,7 @@ const Register = ({ onLogin, onNavigate }) => {
     ...p, facilities: p.facilities.includes(f) ? p.facilities.filter(x => x !== f) : [...p.facilities, f],
   }));
 
-  const addCharger    = ()           => setStationDetails(p => ({ ...p, chargers: [...p.chargers, { type: "DC Fast", power: "50", count: "1" }] }));
+  const addCharger    = ()           => setStationDetails(p => ({ ...p, chargers: [...p.chargers, { type: "DC Fast", power: "50", count: "1", guns: "2" }] }));
   const removeCharger = (i)          => setStationDetails(p => ({ ...p, chargers: p.chargers.filter((_, idx) => idx !== i) }));
   const updateCharger = (i, k, v)   => setStationDetails(p => ({ ...p, chargers: p.chargers.map((c, idx) => idx === i ? { ...c, [k]: v } : c) }));
 
@@ -134,12 +147,10 @@ const Register = ({ onLogin, onNavigate }) => {
     }
     setLoading(true); setGeneralError("");
 
-    const chargersArray = [];
-    let cid = 1;
-    stationDetails.chargers.forEach(c => {
-      for (let i = 0; i < (parseInt(c.count) || 1); i++)
-        chargersArray.push({ id: cid++, status: "Available", type: c.type, power: parseFloat(c.power) || 50 });
-    });
+    // Specs only — the server builds the individual guns (ids, unit numbers, Gun A/B).
+    const chargerSpecs = stationDetails.chargers.map(c => ({
+      type: c.type, power: parseFloat(c.power) || 50, count: parseInt(c.count) || 1, gunsPerCharger: parseInt(c.guns) || 2,
+    }));
 
     const payload = {
       name: personal.name, email: personal.email, phone: personal.phone,
@@ -149,7 +160,7 @@ const Register = ({ onLogin, onNavigate }) => {
         businessName: stationInfo.businessName, businessType: stationInfo.businessType,
         stationLat: parseFloat(stationInfo.lat), stationLng: parseFloat(stationInfo.lng),
         stationPricePerKwh: parseFloat(stationDetails.pricePerKwh),
-        stationFacilities: stationDetails.facilities, stationChargers: chargersArray,
+        stationFacilities: stationDetails.facilities, stationChargerSpecs: chargerSpecs,
       }),
     };
 
@@ -179,10 +190,10 @@ const Register = ({ onLogin, onNavigate }) => {
             <React.Fragment key={num}>
               <div className="flex flex-col items-center gap-1">
                 <div className="w-9 h-9 rounded-full flex items-center justify-center font-black text-sm transition-all duration-300"
-                  style={{ background: isDone ? "linear-gradient(135deg,#10b981,#06b6d4)" : isActive ? "linear-gradient(135deg,#5B47E0,#FF8A3D)" : "rgba(255,255,255,0.08)", border: isActive ? "2px solid rgba(255,138,61,0.5)" : "2px solid transparent", color: isActive || isDone ? "white" : "#64748b", boxShadow: isActive ? "0 0 20px rgba(255,138,61,0.3)" : "none" }}>
+                  style={{ background: isDone ? "linear-gradient(135deg,#10b981,#06b6d4)" : isActive ? "linear-gradient(135deg,#12B5CB,#22E07A)" : "rgba(255,255,255,0.08)", border: isActive ? "2px solid rgba(34,224,122,0.5)" : "2px solid transparent", color: isActive || isDone ? "white" : "#64748b", boxShadow: isActive ? "0 0 20px rgba(34,224,122,0.3)" : "none" }}>
                   {isDone ? "✓" : num}
                 </div>
-                <p className="text-xs font-medium hidden sm:block" style={{ color: isActive ? "#FF8A3D" : isDone ? "#10b981" : "#475569" }}>{label}</p>
+                <p className="text-xs font-medium hidden sm:block" style={{ color: isActive ? "#22E07A" : isDone ? "#10b981" : "#475569" }}>{label}</p>
               </div>
               {i < steps.length - 1 && (
                 <div className="flex-1 h-0.5 mb-4 mx-1 rounded-full transition-all duration-500"
@@ -211,7 +222,7 @@ const Register = ({ onLogin, onNavigate }) => {
 
             {role === "Station Manager" && (
               <div className="p-3 rounded-xl text-left text-xs space-y-1.5 mb-4" style={{ background: "rgba(167,139,250,0.08)", border: "1px solid rgba(167,139,250,0.2)" }}>
-                <p className="font-semibold flex items-center gap-1.5" style={{ color: "#a78bfa" }}>🤝 Partner application submitted</p>
+                <p className="font-semibold flex items-center gap-1.5" style={{ color: "#5EEAD4" }}>🤝 Partner application submitted</p>
                 <p className="text-slate-400">
                   Your station is saved and offline for now — an Admin needs to review and approve it before
                   it appears to riders or accepts bookings. We'll notify you the moment there's a decision.
@@ -219,17 +230,20 @@ const Register = ({ onLogin, onNavigate }) => {
               </div>
             )}
 
-            <div className="p-3 rounded-xl text-left text-xs space-y-1.5 mb-6" style={{ background: "rgba(255,138,61,0.05)", border: "1px solid rgba(255,138,61,0.15)" }}>
-              <p className="text-[#FF8A3D] font-semibold flex items-center gap-1.5"><Icon name="mail" className="w-3.5 h-3.5" /> Verify your email</p>
+            <div className="p-3 rounded-xl text-left text-xs space-y-1.5 mb-6" style={{ background: "rgba(34,224,122,0.05)", border: "1px solid rgba(34,224,122,0.15)" }}>
+              <p className="text-[#22E07A] font-semibold flex items-center gap-1.5"><Icon name="mail" className="w-3.5 h-3.5" /> Verify your email</p>
               <p className="text-slate-400">We've sent a verification link to <span className="text-white">{registeredUser.email}</span>. You can keep using ChargeWay in the meantime.</p>
               {devVerifyUrl && (
                 <p className="text-slate-500 pt-1">
-                  Dev mode — no email server configured. <span className="text-[#FF8A3D]">Verification would open:</span> <code className="text-slate-400">{devVerifyUrl}</code>
+                  Dev mode — no email server configured. <span className="text-[#22E07A]">Verification would open:</span> <code className="text-slate-400">{devVerifyUrl}</code>
                 </p>
               )}
             </div>
 
             <Btn onClick={() => onLogin(registeredUser)} className="w-full">Continue →</Btn>
+            {countdown !== null && countdown > 0 && (
+              <p className="text-slate-500 text-xs mt-3" aria-live="polite">Taking you in automatically in {countdown}s…</p>
+            )}
           </GlassCard>
         </motion.div>
       </div>
@@ -250,7 +264,7 @@ const Register = ({ onLogin, onNavigate }) => {
             {["User", "Station Manager"].map(r => (
               <button key={r} onClick={() => { setRole(r); setErrors({}); }}
                 className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200"
-                style={{ background: role === r ? "linear-gradient(135deg,#5B47E0,#FF8A3D)" : "transparent", color: role === r ? "white" : "#64748b" }}>
+                style={{ background: role === r ? "linear-gradient(135deg,#12B5CB,#22E07A)" : "transparent", color: role === r ? "white" : "#64748b" }}>
                 {r === "User" ? "👤 User" : "🤝 Partner"}
               </button>
             ))}
@@ -284,7 +298,7 @@ const Register = ({ onLogin, onNavigate }) => {
                   checked={personal.acceptedTerms}
                   onChange={(v) => setPersonal(p => ({ ...p, acceptedTerms: v }))}
                   error={errors.acceptedTerms}
-                  label={<>I agree to the <button type="button" onClick={(e) => { e.preventDefault(); setTermsOpen(true); }} className="text-[#FF8A3D] underline hover:text-[#FFAB70]">Terms & Conditions</button> and Privacy Policy</>}
+                  label={<>I agree to the <button type="button" onClick={(e) => { e.preventDefault(); setTermsOpen(true); }} className="text-[#22E07A] underline hover:text-[#7CF2AE]">Terms & Conditions</button> and Privacy Policy</>}
                 />
                 <Btn onClick={handleStep1Next} loading={loading} className="w-full mt-2">
                   {role === "User" ? "Create Account" : "Next — Station Location →"}
@@ -314,8 +328,8 @@ const Register = ({ onLogin, onNavigate }) => {
                   </p>
                 </div>
                 {commissionPct != null && (
-                  <div className="p-3 rounded-xl text-xs" style={{ background: "rgba(124,106,232,0.08)", border: "1px solid rgba(124,106,232,0.2)" }}>
-                    <p className="font-semibold mb-0.5" style={{ color: "#a78bfa" }}>💰 What ChargeWay charges</p>
+                  <div className="p-3 rounded-xl text-xs" style={{ background: "rgba(45,212,191,0.08)", border: "1px solid rgba(45,212,191,0.2)" }}>
+                    <p className="font-semibold mb-0.5" style={{ color: "#5EEAD4" }}>💰 What ChargeWay charges</p>
                     <p className="text-slate-400">
                       ChargeWay takes <span className="text-white font-semibold">{Math.round(commissionPct * 100)}%</span> of
                       the energy revenue from bookings at your station — you keep the rest. (ChargeWay's separate platform
@@ -340,8 +354,8 @@ const Register = ({ onLogin, onNavigate }) => {
                   <InputField label="Latitude"  value={stationInfo.lat} onChange={sp("lat")} error={errors.lat} placeholder="e.g. 23.0225" required />
                   <InputField label="Longitude" value={stationInfo.lng} onChange={sp("lng")} error={errors.lng} placeholder="e.g. 72.5714" required />
                 </div>
-                <div className="p-3 rounded-xl text-xs space-y-1" style={{ background: "rgba(255,138,61,0.05)", border: "1px solid rgba(255,138,61,0.15)" }}>
-                  <p className="text-[#FF8A3D] font-semibold">📍 How to find Latitude & Longitude</p>
+                <div className="p-3 rounded-xl text-xs space-y-1" style={{ background: "rgba(34,224,122,0.05)", border: "1px solid rgba(34,224,122,0.15)" }}>
+                  <p className="text-[#22E07A] font-semibold">📍 How to find Latitude & Longitude</p>
                   <p className="text-slate-400">Open Google Maps → Search location → Right-click → Click coordinates at top</p>
                 </div>
                 <div>
@@ -353,9 +367,12 @@ const Register = ({ onLogin, onNavigate }) => {
                       { city: "Bangalore", lat: "12.9716", lng: "77.5946" },
                       { city: "Hyderabad", lat: "17.3850", lng: "78.4867" },
                       { city: "Udaipur",   lat: "24.5854", lng: "73.7125" },
+                      { city: "Pune",      lat: "18.5204", lng: "73.8567" },
+                      { city: "Delhi",     lat: "28.6139", lng: "77.2090" },
+                      { city: "Chennai",   lat: "13.0827", lng: "80.2707" },
                     ].map(c => (
                       <button key={c.city} onClick={() => setStationInfo(p => ({ ...p, lat: c.lat, lng: c.lng }))}
-                        className="text-xs px-3 py-1.5 rounded-lg border border-white/10 text-slate-400 hover:border-[#FF8A3D]/40 hover:text-[#FF8A3D] transition-all"
+                        className="text-xs px-3 py-1.5 rounded-lg border border-white/10 text-slate-400 hover:border-[#22E07A]/40 hover:text-[#22E07A] transition-all"
                         style={{ background: "rgba(255,255,255,0.03)" }}>{c.city}</button>
                     ))}
                   </div>
@@ -373,7 +390,7 @@ const Register = ({ onLogin, onNavigate }) => {
                 <div>
                   <label className="block text-sm font-medium text-slate-300 mb-1.5">Charging Price <span className="text-red-400">*</span></label>
                   <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#FF8A3D] font-bold text-sm">₹</span>
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#22E07A] font-bold text-sm">₹</span>
                     <input type="number" value={stationDetails.pricePerKwh} onChange={e => setStationDetails(p => ({ ...p, pricePerKwh: e.target.value }))}
                       placeholder="18" min="1" className="w-full rounded-xl pl-8 pr-16 py-2.5 text-white text-sm outline-none border"
                       style={{ background: "rgba(255,255,255,0.05)", borderColor: errors.pricePerKwh ? "rgba(248,113,113,0.5)" : "rgba(255,255,255,0.1)" }} />
@@ -384,9 +401,12 @@ const Register = ({ onLogin, onNavigate }) => {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-sm font-medium text-slate-300">Chargers <span className="text-red-400">*</span></label>
-                    <button onClick={addCharger} className="text-xs px-3 py-1 rounded-lg font-medium text-[#FF8A3D] border border-[#FF8A3D]/30 hover:bg-[#FF8A3D]/10 transition-all">+ Add Charger</button>
+                    <button onClick={addCharger} className="text-xs px-3 py-1 rounded-lg font-medium text-[#22E07A] border border-[#22E07A]/30 hover:bg-[#22E07A]/10 transition-all">+ Add Charger</button>
                   </div>
                   {errors.chargers && <p className="text-red-400 text-xs mb-2">{errors.chargers}</p>}
+                  <p className="text-xs text-slate-400 mb-2 leading-relaxed">
+                    A <b className="text-slate-300">gun</b> is one charging cable. Many chargers have <b className="text-slate-300">two guns</b>, and riders book a specific gun — so tell us how many each charger has.
+                  </p>
                   <div className="space-y-2">
                     {stationDetails.chargers.map((c, i) => (
                       <div key={i} className="p-3 rounded-xl border border-white/10 flex items-center gap-2" style={{ background: "rgba(255,255,255,0.03)" }}>
@@ -403,6 +423,11 @@ const Register = ({ onLogin, onNavigate }) => {
                             className="w-full text-xs rounded-lg px-2 pr-6 py-2 text-white outline-none border" style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
                           <span className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 text-xs">×</span>
                         </div>
+                        <select value={c.guns} onChange={e => updateCharger(i, "guns", e.target.value)} aria-label="Guns per charger"
+                          className="w-24 text-xs rounded-lg px-2 py-2 outline-none border text-white" style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }}>
+                          <option value="1">1 gun</option>
+                          <option value="2">2 guns</option>
+                        </select>
                         {stationDetails.chargers.length > 1 && (
                           <button onClick={() => removeCharger(i)} className="w-7 h-7 rounded-lg flex items-center justify-center text-red-400 hover:bg-red-400/10 transition-all flex-shrink-0">
                             <Icon name="x" className="w-3.5 h-3.5" />
@@ -411,7 +436,7 @@ const Register = ({ onLogin, onNavigate }) => {
                       </div>
                     ))}
                   </div>
-                  <p className="text-xs text-slate-500 mt-2">Total chargers: <span className="text-[#FF8A3D] font-bold">{stationDetails.chargers.reduce((s, c) => s + (parseInt(c.count) || 0), 0)}</span></p>
+                  <p className="text-xs text-slate-500 mt-2">Total: <span className="text-[#22E07A] font-bold">{stationDetails.chargers.reduce((s, c) => s + (parseInt(c.count) || 0), 0)}</span> chargers · <span className="text-[#22E07A] font-bold">{stationDetails.chargers.reduce((s, c) => s + (parseInt(c.count) || 0) * (parseInt(c.guns) || 1), 0)}</span> bookable guns</p>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-300 mb-2">Amenities / Facilities</label>
@@ -421,7 +446,7 @@ const Register = ({ onLogin, onNavigate }) => {
                       return (
                         <button key={f} onClick={() => toggleFacility(f)}
                           className="text-xs px-3 py-1.5 rounded-lg font-medium transition-all border"
-                          style={{ background: selected ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.03)", borderColor: selected ? "rgba(255,138,61,0.5)" : "rgba(255,255,255,0.1)", color: selected ? "#FF8A3D" : "#64748b" }}>
+                          style={{ background: selected ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.03)", borderColor: selected ? "rgba(34,224,122,0.5)" : "rgba(255,255,255,0.1)", color: selected ? "#22E07A" : "#64748b" }}>
                           {selected ? "✓ " : ""}{f}
                         </button>
                       );
@@ -439,7 +464,7 @@ const Register = ({ onLogin, onNavigate }) => {
           {step === 1 && (
             <p className="text-center text-slate-400 text-sm mt-5">
               Have an account?{" "}
-              <button onClick={() => onNavigate("login")} className="text-[#FF8A3D] font-semibold hover:text-[#FFAB70]">Sign In</button>
+              <button onClick={() => onNavigate("login")} className="text-[#22E07A] font-semibold hover:text-[#7CF2AE]">Sign In</button>
             </p>
           )}
         </GlassCard>

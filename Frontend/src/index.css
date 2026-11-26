@@ -3,24 +3,39 @@
 @tailwind utilities;
 
 /* ── Type system ──────────────────────────────────────────────
-   Space Grotesk carries every headline (geometric, technical —
-   built for a product about voltage and connectors, not a neutral
-   corporate sans). Inter stays the body workhorse. JetBrains Mono
-   marks anything that's a measured quantity: kWh, ₹, %, timestamps —
-   so a glance at the page tells you "that's a live reading" before
-   you've even read the label. */
-body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+   All fonts are free (SIL Open Font Licence) and bundled via npm
+   (@fontsource), so nothing loads from Google's servers.
+     Site font : Outfit (static weights 300-800; static files, not the variable font, so outline lettering has no stray overlap lines)
+     Logo font : Unbounded       (wordmark; change --font-logo to restyle)
+     Numbers   : JetBrains Mono
+   Imported in src/main.jsx. */
+:root {
+  --font-logo: 'Unbounded Variable', 'Outfit', system-ui, sans-serif;
+  --cw-green: #22E07A;
+  --cw-teal:  #12B5CB;
+  --cw-ink:   #050807;
 }
-.text-hero, .text-page, .text-card {
-  font-family: 'Space Grotesk', sans-serif;
-  letter-spacing: -0.02em;
+body { font-family: 'Outfit', system-ui, -apple-system, sans-serif; letter-spacing: 0.005em; background: var(--cw-ink); }
+.font-display, .text-hero, .text-page, .text-card { font-family: 'Outfit', sans-serif; letter-spacing: -0.01em; }
+.cw-figure { font-family: 'JetBrains Mono', ui-monospace, monospace; font-feature-settings: "tnum"; letter-spacing: -0.01em; }
+
+/* ── Cutout lettering ─────────────────────────────────────────
+   .cw-cutout     : letters are windows onto a photo (set --cut-img inline)
+   .cw-outline    : hollow letters, thin neon stroke
+   Both are decorative; pair with a real heading for screen readers. */
+.cw-cutout {
+  background-image: linear-gradient(135deg, rgba(34,224,122,.75), rgba(18,181,203,.6)), var(--cut-img);
+  background-blend-mode: screen; background-size: cover; background-position: var(--cut-pos, center);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  line-height: .86; letter-spacing: -0.03em; text-transform: uppercase;
+  filter: brightness(1.25) saturate(1.2);   /* night photos are dark: lift them so the letters read */
 }
-.cw-figure {
-  font-family: 'JetBrains Mono', monospace;
-  font-feature-settings: "tnum";
-  letter-spacing: -0.01em;
+.cw-outline {
+  font-family: 'Poppins', 'Outfit', sans-serif; /* Poppins has clean contours; Outfit/Unbounded show overlap lines inside a text-stroke */
+  color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1.5px rgba(34,224,122,.55);
+  line-height: .86; letter-spacing: -0.03em; text-transform: uppercase; user-select: none;
 }
+.cw-grad-text { background: linear-gradient(90deg, #22E07A, #12B5CB); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
 
 /* Add this to the bottom of your src/index.css file */
 
@@ -95,7 +110,7 @@ input:focus-visible,
 select:focus-visible,
 [role="checkbox"]:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid rgba(255,138,61,0.6);
+  outline: 2px solid rgba(34,224,122,0.6);
   outline-offset: 2px;
 }
 /* ── Signature motif: "current pulse" ────────────────────────
@@ -116,3 +131,19 @@ select:focus-visible,
   50%      { transform: scale(1.6); opacity: 0.4; }
 }
 .cw-pulse-dot { animation: cw-pulse-dot 1.8s ease-in-out infinite; }
+
+/* ── Landing-page motion ─────────────────────────────────────── */
+.cw-marquee-track { display: flex; width: max-content; animation: cw-marquee 28s linear infinite; }
+.cw-marquee:hover .cw-marquee-track { animation-play-state: paused; }
+@keyframes cw-marquee { to { transform: translateX(-50%); } }
+
+.cw-battery-fill { width: 18%; animation: cw-charge 5s ease-in-out infinite; }
+.cw-battery-pct::after { content: "18%"; animation: cw-pct 5s steps(1, end) infinite; }
+@keyframes cw-charge { 0% { width: 18%; } 80% { width: 82%; } 100% { width: 82%; } }
+@keyframes cw-pct { 0% { content: "18%"; } 20% { content: "34%"; } 40% { content: "52%"; } 60% { content: "68%"; } 80% { content: "82%"; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cw-marquee-track, .cw-battery-fill, .cw-battery-pct::after { animation: none !important; }
+  .cw-battery-fill { width: 60%; }
+  .cw-battery-pct::after { content: "60%"; }
+}

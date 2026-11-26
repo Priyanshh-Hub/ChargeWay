@@ -5,11 +5,16 @@ const User    = require("../models/User");
 const { verifyToken, requireRole, optionalAuth } = require("../middleware/auth");
 const { logAudit } = require("../utils/audit");
 const { createNotification } = require("../utils/notify");
+const { releaseExpiredReservations } = require("../utils/bookingExpiry");
+const { attachReliability } = require("../utils/reliability");
+const { attachAvailabilityForecast, predictPerCharger } = require("../utils/predictiveAvailability");
 // multer upload — only needed for image upload route
 let upload = null;
 try { upload = require("../middleware/upload").upload; } catch (e) { console.warn("Upload middleware not found — image upload disabled"); }
 
 const router = express.Router();
+const { isModel, networkTypeFor, controlsPricing, MODELS } = require("../utils/businessModels");
+const { portLabel, buildPorts, upgradeLegacyStation, clampGuns, nextPortId, GUN_LETTERS, defaultConnector } = require("../utils/chargerPorts");
 
 // Treats a station with NO approvalStatus field at all (every station
 // created before this field existed — see the migration note on GET / for
@@ -25,6 +30,12 @@ const isApproved = (station) => station.approvalStatus === "Approved" || station
 // rejected station (to check application status); Admin sees everything.
 router.get("/", optionalAuth, async (req, res) => {
   try {
+    // Clean up any stale unpaid reservations before deciding what's
+    // "Available" — otherwise a charger held by an abandoned/failed
+    // payment shows as permanently Reserved to every rider who looks,
+    // even though nothing is actually happening with it anymore.
+    await releaseExpiredReservations();
+
     const role = req.user?.role;
     // `{ $exists: false }` matters here: a station created before the
     // approvalStatus field existed has NO such key in its stored document
@@ -44,12 +55,18 @@ router.get("/", optionalAuth, async (req, res) => {
     if (role === "Admin") {
       filter = {}; // full visibility, including pending/rejected applications
     } else if (role === "Station Manager") {
-      filter = { $or: [...approvedOrLegacy.$or, { managerId: req.user.id }] };
+      filter = { $or: [...approvedOrLegacy.$or, { managerId: req.user.id }, { ownerId: req.user.id }] };
     } else {
       filter = approvedOrLegacy;
     }
-    const stations = await Station.find(filter).populate("managerId", "name email");
-    res.json({ stations });
+    const stations = await Station.find(filter).populate("managerId", "name email phone").populate("ownerId", "name email phone");
+    // Reliability Score, computed from this station's real completed vs
+    // cancelled bookings and real fault reports — see utils/reliability.js.
+    // Stations without enough history get an explicit "Not enough data
+    // yet" rather than an invented number.
+    const withReliability = await attachReliability(stations);
+    const withForecast = await attachAvailabilityForecast(withReliability);
+    res.json({ stations: withForecast });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -131,11 +148,12 @@ router.put("/:id/reject", verifyToken, requireRole("Admin"), async (req, res) =>
 // GET /api/stations/:id
 router.get("/:id", optionalAuth, async (req, res) => {
   try {
+    await releaseExpiredReservations();
     const station = await Station.findById(req.params.id).populate("managerId", "name email");
     if (!station) return res.status(404).json({ error: "Station not found" });
 
     const role = req.user?.role;
-    const isOwner = role === "Station Manager" && String(station.managerId?._id || station.managerId) === String(req.user?.id);
+    const isOwner = role === "Station Manager" && [station.managerId, station.ownerId].some(v => String(v?._id || v || "") === String(req.user?.id));
     if (!isApproved(station) && role !== "Admin" && !isOwner) {
       // Same response as "doesn't exist" — an unapproved station's
       // existence, name, and address shouldn't be discoverable by riders
@@ -143,7 +161,11 @@ router.get("/:id", optionalAuth, async (req, res) => {
       return res.status(404).json({ error: "Station not found" });
     }
 
-    res.json({ station });
+    const [withReliability] = await attachReliability([station]);
+    const [withForecast] = await attachAvailabilityForecast([withReliability]);
+    withForecast.chargerForecasts = await predictPerCharger(station);
+
+    res.json({ station: withForecast });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -202,9 +224,34 @@ router.post("/", verifyToken, requireRole("Admin"), async (req, res) => {
     if (!manager || manager.role !== "Station Manager") {
       return res.status(400).json({ error: "managerId must belong to an existing Station Manager account." });
     }
-    const station = new Station(req.body);
+    // Owner: only needed when the owner and the manager are different people. Blank/same = owner-operator.
+    if (req.body.ownerId && String(req.body.ownerId) !== String(req.body.managerId)) {
+      const owner = await User.findById(req.body.ownerId);
+      if (!owner || owner.role !== "Station Manager") return res.status(400).json({ error: "ownerId must belong to an existing partner (Station Manager) account." });
+    } else req.body.ownerId = null;
+    // The browser sends simple specs; the server builds the actual guns so
+    // ids / unit numbers / gun letters can never come out inconsistent.
+    const body = { ...req.body };
+    body.ownerId = req.body.ownerId || null;
+    delete body.chargers;
+    if (Array.isArray(req.body.chargerSpecs) && req.body.chargerSpecs.length > 0) {
+      const built = buildPorts(req.body.chargerSpecs);
+      if (built.error) return res.status(400).json({ error: built.error });
+      body.chargers = built.ports;
+    } else if (Array.isArray(req.body.chargers)) {
+      // older clients: bare chargers with no gun info → treated as two-gun units
+      const st = new Station({ ...body, chargers: req.body.chargers });
+      upgradeLegacyStation(st);
+      body.chargers = st.chargers.map(c => c.toObject());
+    }
+    // Business model drives the legacy Owned/Partner flag.
+    const model = isModel(req.body.businessModel) ? req.body.businessModel
+      : (req.body.networkType === "Partner" ? "independent" : "owned");
+    body.businessModel = model;
+    body.networkType = networkTypeFor(model);
+    const station = new Station(body);
     await station.save();
-    const populated = await Station.findById(station._id).populate("managerId", "name email");
+    const populated = await Station.findById(station._id).populate("managerId", "name email phone").populate("ownerId", "name email phone");
     res.status(201).json({ station: populated });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -234,6 +281,39 @@ router.put("/:id/status", verifyToken, requireRole("Station Manager", "Admin"), 
   }
 });
 
+// POST /api/stations/:id/chargers — add a new charger bay to an existing
+// station. Fills a real gap: a station created via the admin "Create
+// Station" flow before this endpoint existed (or created with zero
+// chargers by mistake) had literally no way to ever add one — a manager
+// opening their dashboard would see an empty charger grid with nothing to
+// manage, permanently, since chargers could only be edited, never added.
+router.post("/:id/chargers", verifyToken, requireRole("Station Manager", "Admin"), async (req, res) => {
+  try {
+    const station = await Station.findById(req.params.id);
+    if (!station) return res.status(404).json({ error: "Station not found" });
+    if (req.user.role === "Station Manager" && String(station.managerId) !== String(req.user.id)) {
+      return res.status(403).json({ error: "Not your station" });
+    }
+
+    // `count` = number of PHYSICAL chargers; each gets `gunsPerCharger` guns (1 or 2).
+    const built = buildPorts([{
+      type: req.body.type || "DC Fast", power: req.body.power,
+      count: req.body.count, gunsPerCharger: req.body.gunsPerCharger, connectorType: req.body.connectorType,
+    }], station.chargers);
+    if (built.error) return res.status(400).json({ error: built.error });
+    const added = built.ports;
+    station.chargers.push(...added);
+    const count = new Set(added.map(p => p.unit)).size;
+    const type = added[0].type, power = added[0].power;
+    await station.save();
+
+    await logAudit({ actor: req.user, action: "charger.add", targetType: "Station", targetId: station._id, details: `Added ${count} charger(s) with ${added.length} gun(s) (${type}, ${power}kW) to ${station.name}` });
+    res.status(201).json({ station, added });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // PUT /api/stations/:id/charger/:chargerId
 router.put("/:id/charger/:chargerId", verifyToken, requireRole("Station Manager", "Admin"), async (req, res) => {
   try {
@@ -253,15 +333,20 @@ router.put("/:id/charger/:chargerId", verifyToken, requireRole("Station Manager"
     // invalidate the price and energy numbers that booking already locked
     // in (see routes/bookings.js — costPerKwh/energyKwh are snapshotted at
     // booking time, not recomputed from the charger's current spec).
+    // Hardware belongs to the PHYSICAL charger, so a type/power change applies
+    // to every gun on it — and is refused while any of them is in use.
+    const siblings = charger.unit != null ? station.chargers.filter(c => c.unit === charger.unit) : [charger];
+    const busy = (list) => list.some(c => ["Reserved", "Charging"].includes(c.status));
+
     if (req.body.type != null || req.body.power != null) {
-      if (["Reserved", "Charging"].includes(charger.status)) {
-        return res.status(400).json({ error: "Can't change charger hardware while it's reserved or actively charging. Wait for the current session to finish." });
+      if (busy(siblings)) {
+        return res.status(400).json({ error: "Can't change charger hardware while one of its guns is reserved or charging. Wait for the current session to finish." });
       }
       if (req.body.type != null) {
         const type = String(req.body.type).trim();
         if (!type) return res.status(400).json({ error: "Charger type can't be empty." });
         changes.push(`type ${charger.type} → ${type}`);
-        charger.type = type;
+        siblings.forEach(c => { c.type = type; if (!req.body.connectorType) c.connectorType = defaultConnector(type); });
       }
       if (req.body.power != null) {
         const power = Number(req.body.power);
@@ -269,8 +354,35 @@ router.put("/:id/charger/:chargerId", verifyToken, requireRole("Station Manager"
           return res.status(400).json({ error: "Power must be a realistic kW value between 0 and 1000." });
         }
         changes.push(`power ${charger.power}kW → ${power}kW`);
-        charger.power = power;
+        siblings.forEach(c => { c.power = power; });
       }
+    }
+
+    // Connector standard of the guns on this charger (e.g. CCS2, Type2, CHAdeMO, GB/T).
+    if (req.body.connectorType != null) {
+      const ct = String(req.body.connectorType).trim();
+      if (!["CCS2", "Type2", "CHAdeMO", "GB/T"].includes(ct)) return res.status(400).json({ error: "Connector must be CCS2, Type2, CHAdeMO or GB/T." });
+      changes.push(`connector → ${ct}`);
+      siblings.forEach(c => { c.connectorType = ct; });
+    }
+
+    // Correct how many guns this physical charger has (1 or 2). Adding creates
+    // an Available Gun B; removing is only allowed when Gun B is idle.
+    if (req.body.gunsInUnit != null && charger.unit != null) {
+      const want = clampGuns(req.body.gunsInUnit);
+      const have = siblings.length;
+      if (want > have) {
+        const base = siblings[0];
+        station.chargers.push({ id: nextPortId(station.chargers), unit: base.unit, gun: GUN_LETTERS[have], gunsInUnit: want,
+          status: "Available", type: base.type, power: base.power, connectorType: base.connectorType });
+        changes.push(`guns ${have} → ${want}`);
+      } else if (want < have) {
+        const extra = siblings.filter(c => c.gun !== "A");
+        if (busy(extra)) return res.status(400).json({ error: "Can't remove a gun that is reserved or charging." });
+        station.chargers = station.chargers.filter(c => !extra.includes(c));
+        changes.push(`guns ${have} → ${want}`);
+      }
+      station.chargers.filter(c => c.unit === charger.unit).forEach(c => { c.gunsInUnit = want; });
     }
 
     // Charging/Reserved are system-managed by the booking lifecycle (a
@@ -287,12 +399,12 @@ router.put("/:id/charger/:chargerId", verifyToken, requireRole("Station Manager"
     }
 
     if (changes.length === 0) {
-      return res.status(400).json({ error: "Nothing to update — provide status, type, and/or power." });
+      return res.status(400).json({ error: "Nothing to update — provide status, type, power, connectorType and/or gunsInUnit." });
     }
 
     await station.save();
     await logAudit({ actor: req.user, action: "charger.update", targetType: "Station", targetId: station._id, details: `Charger #${charger.id} at ${station.name}: ${changes.join(", ")}` });
-    res.json({ station, message: `Charger #${charger.id} updated: ${changes.join(", ")}.` });
+    res.json({ station, message: `${portLabel(charger)} updated: ${changes.join(", ")}.` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -307,6 +419,19 @@ router.put("/:id/settings", verifyToken, requireRole("Station Manager", "Admin")
       return res.status(403).json({ error: "Not your station" });
 
     const { price_per_kwh, facilities, name, address, lat, lng, peakPricing } = req.body;
+
+    // Who sets the price follows the business model. A manager of a Franchise /
+    // Site Host / Managed station can't change it (sending the current value
+    // back unchanged is fine, so the settings form can still save facilities).
+    if (req.user.role === "Station Manager" && !controlsPricing(station.businessModel || (station.networkType === "Partner" ? "independent" : "owned"))) {
+      const currentPeak = JSON.stringify(station.peakPricing?.toObject?.() || station.peakPricing || {});
+      const mergedPeak = peakPricing === undefined ? currentPeak : JSON.stringify({ ...(station.peakPricing?.toObject?.() || station.peakPricing || {}), ...peakPricing });
+      const priceChanged = price_per_kwh !== undefined && parseFloat(price_per_kwh) !== station.price_per_kwh;
+      if (priceChanged || mergedPeak !== currentPeak) {
+        const label = MODELS[station.businessModel]?.label || "this business model";
+        return res.status(403).json({ error: `Pricing at this station is set by Chargeway under its ${label} terms. Ask Chargeway to change it.`, code: "PRICING_LOCKED" });
+      }
+    }
 
     if (price_per_kwh !== undefined) {
       if (isNaN(price_per_kwh) || price_per_kwh <= 0)
@@ -325,13 +450,22 @@ router.put("/:id/settings", verifyToken, requireRole("Station Manager", "Admin")
     }
     // Only Admin can reclassify a station as Owned/Partner — a station
     // manager shouldn't be able to self-declare which pricing rules apply.
-    if (req.body.networkType !== undefined && req.user.role === "Admin") {
-      station.networkType = req.body.networkType === "Partner" ? "Partner" : "Owned";
+    if (req.user.role === "Admin") {
+      if (req.body.businessModel !== undefined) {
+        if (!isModel(req.body.businessModel)) return res.status(400).json({ error: "Unknown business model." });
+        station.businessModel = req.body.businessModel;
+        station.networkType = networkTypeFor(req.body.businessModel);   // derived, never set independently
+      } else if (req.body.networkType !== undefined) {
+        // legacy callers: keep the two fields consistent
+        station.networkType = req.body.networkType === "Partner" ? "Partner" : "Owned";
+        if (station.networkType === "Owned") station.businessModel = "owned";
+        else if (station.businessModel === "owned") station.businessModel = "independent";
+      }
     }
 
     await station.save();
     await logAudit({ actor: req.user, action: "station.settings_update", targetType: "Station", targetId: station._id, details: `Updated settings for ${station.name}` });
-    const populated = await Station.findById(station._id).populate("managerId", "name email");
+    const populated = await Station.findById(station._id).populate("managerId", "name email phone").populate("ownerId", "name email phone");
     res.json({ station: populated });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -344,7 +478,7 @@ router.put("/:id/edit", verifyToken, requireRole("Admin"), async (req, res) => {
     const station = await Station.findById(req.params.id);
     if (!station) return res.status(404).json({ error: "Station not found" });
 
-    const { name, address, lat, lng, price_per_kwh, facilities, managerId, status, networkType } = req.body;
+    const { name, address, lat, lng, price_per_kwh, facilities, managerId, status, networkType, businessModel } = req.body;
 
     if (name          !== undefined) station.name          = name.trim();
     if (address       !== undefined) station.address       = address.trim();
@@ -353,7 +487,15 @@ router.put("/:id/edit", verifyToken, requireRole("Admin"), async (req, res) => {
     if (price_per_kwh !== undefined) station.price_per_kwh = parseFloat(price_per_kwh);
     if (facilities    !== undefined) station.facilities    = facilities;
     if (status        !== undefined) station.status        = status;
-    if (networkType   !== undefined) station.networkType   = networkType === "Partner" ? "Partner" : "Owned";
+    if (businessModel !== undefined) {
+      if (!isModel(businessModel)) return res.status(400).json({ error: "Unknown business model." });
+      station.businessModel = businessModel;
+      station.networkType   = networkTypeFor(businessModel);
+    } else if (networkType !== undefined) {
+      station.networkType = networkType === "Partner" ? "Partner" : "Owned";
+      if (station.networkType === "Owned") station.businessModel = "owned";
+      else if (station.businessModel === "owned") station.businessModel = "independent";
+    }
 
     if (managerId !== undefined) {
       if (!managerId) {
@@ -365,9 +507,17 @@ router.put("/:id/edit", verifyToken, requireRole("Admin"), async (req, res) => {
       }
       station.managerId = managerId;
     }
+    if (req.body.ownerId !== undefined) {
+      if (!req.body.ownerId || String(req.body.ownerId) === String(station.managerId)) station.ownerId = null;
+      else {
+        const owner = await User.findById(req.body.ownerId);
+        if (!owner || owner.role !== "Station Manager") return res.status(400).json({ error: "ownerId must belong to an existing partner (Station Manager) account." });
+        station.ownerId = req.body.ownerId;
+      }
+    }
 
     await station.save();
-    const populated = await Station.findById(station._id).populate("managerId", "name email");
+    const populated = await Station.findById(station._id).populate("managerId", "name email phone").populate("ownerId", "name email phone");
     res.json({ station: populated });
   } catch (err) {
     res.status(500).json({ error: err.message });

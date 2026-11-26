@@ -14,6 +14,12 @@ const TransactionSchema = new mongoose.Schema({
   // bypassed (e.g. a future direct DB script or a race we didn't foresee).
   razorpayOrderId:   { type: String },
   razorpayPaymentId: { type: String, unique: true, sparse: true },
+  // A refund is its own thing: it gets its own Razorpay refund id and only
+  // POINTS at the payment it reverses. It must never reuse razorpayPaymentId,
+  // which is unique (that duplicate-key error used to make a successful
+  // refund look like a failed one).
+  razorpayRefundId:  { type: String },
+  refundOfPaymentId: { type: String, index: true },
 
   // Present only for type === "booking_payment".
   bookingId: { type: mongoose.Schema.Types.ObjectId, ref: "Booking", default: null },

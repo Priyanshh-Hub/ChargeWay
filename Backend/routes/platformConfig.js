@@ -38,7 +38,7 @@ router.put("/", verifyToken, requireRole("Admin"), async (req, res) => {
       "platformFeePeak", "platformFeeOffPeak",
       "peakMultiplier", "offPeakMultiplier",
       "upiDiscountPct", "cashSurcharge", "applyDiscountToPartners",
-      "partnerCommissionPct", "lateGraceMinutes", "lateFeePerMinute",
+      "partnerCommissionPct",
     ];
     const updates = {};
     for (const key of allowed) if (req.body[key] !== undefined) updates[key] = req.body[key];

@@ -98,10 +98,10 @@ const Login = ({ onLogin, onNavigate }) => {
           initial={{ scale: 1.08, opacity: 0 }} animate={{ scale: 1, opacity: 0.45 }} transition={{ duration: 1.2, ease: "easeOut" }}
           className="absolute inset-0 w-full h-full object-cover" />
         <div className="absolute inset-0"
-          style={{ background: "linear-gradient(105deg, #0A0D14 35%, rgba(10,13,20,0.65) 65%, rgba(10,13,20,0.3) 100%)" }} />
+          style={{ background: "linear-gradient(105deg, #050807 35%, rgba(5,8,7,0.65) 65%, rgba(5,8,7,0.3) 100%)" }} />
         <motion.div className="absolute -top-24 -left-24 w-96 h-96 rounded-full opacity-20 blur-3xl pointer-events-none"
           animate={{ scale: [1, 1.15, 1], opacity: [0.15, 0.25, 0.15] }} transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
-          style={{ background: "radial-gradient(circle, #5B47E0, transparent 70%)" }} />
+          style={{ background: "radial-gradient(circle, #12B5CB, transparent 70%)" }} />
 
         <motion.div initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.6 }} className="relative max-w-md">
           <Logo size="lg" className="mb-8" />
@@ -120,8 +120,8 @@ const Login = ({ onLogin, onNavigate }) => {
                 transition={{ duration: 0.4, delay: 0.25 + i * 0.1 }}
                 className="flex items-start gap-3.5">
                 <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5"
-                  style={{ background: "rgba(255,138,61,0.1)" }}>
-                  <Icon name={b.icon} className="w-4.5 h-4.5 text-[#FF8A3D]" style={{ width: 18, height: 18 }} />
+                  style={{ background: "rgba(34,224,122,0.1)" }}>
+                  <Icon name={b.icon} className="w-4.5 h-4.5 text-[#22E07A]" style={{ width: 18, height: 18 }} />
                 </div>
                 <div>
                   <p className="text-white font-semibold text-sm">{b.title}</p>
@@ -162,7 +162,7 @@ const Login = ({ onLogin, onNavigate }) => {
                 />
                 <div className="text-right mt-1.5">
                   <button type="button" onClick={() => setForgotOpen(true)}
-                    className="text-xs text-[#FF8A3D] hover:text-[#FFAB70] font-medium">
+                    className="text-xs text-[#22E07A] hover:text-[#7CF2AE] font-medium">
                     Forgot password?
                   </button>
                 </div>
@@ -191,7 +191,7 @@ const Login = ({ onLogin, onNavigate }) => {
             <div className="mt-5 pt-5 border-t border-white/5 text-center">
               <p className="text-slate-400 text-sm">
                 Don't have an account?{" "}
-                <button onClick={() => onNavigate("register")} className="text-[#FF8A3D] font-semibold hover:text-[#FFAB70]">
+                <button onClick={() => onNavigate("register")} className="text-[#22E07A] font-semibold hover:text-[#7CF2AE]">
                   Sign up
                 </button>
               </p>

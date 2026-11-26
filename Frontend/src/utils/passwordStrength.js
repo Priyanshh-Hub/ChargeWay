@@ -21,7 +21,7 @@ export function getPasswordStrength(password = "") {
 
   const levels = [
     { max: 1, label: "Very weak", color: "#ef4444" },
-    { max: 2, label: "Weak",      color: "#f97316" },
+    { max: 2, label: "Weak",      color: "#14B866" },
     { max: 3, label: "Fair",      color: "#eab308" },
     { max: 4, label: "Good",      color: "#22c55e" },
     { max: 6, label: "Strong",    color: "#06b6d4" },

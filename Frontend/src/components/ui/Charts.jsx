@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 
-export const Sparkline = ({ data, color = "#FF8A3D", height = 70 }) => {
+export const Sparkline = ({ data, color = "#22E07A", height = 70 }) => {
   if (!data?.length) return null;
   const max = Math.max(...data), min = Math.min(...data), range = max - min || 1;
   const W = 300, H = height;
@@ -21,7 +21,7 @@ export const Sparkline = ({ data, color = "#FF8A3D", height = 70 }) => {
   );
 };
 
-export const BarChart = ({ data = [], labels = [], color = "#5B47E0" }) => {
+export const BarChart = ({ data = [], labels = [], color = "#12B5CB" }) => {
   const max = Math.max(...data, 1);
   return (
     <div className="flex items-end gap-1.5 h-36">

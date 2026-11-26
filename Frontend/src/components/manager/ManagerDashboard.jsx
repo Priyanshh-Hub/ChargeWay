@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
 import { api } from '../../api/api';
 import { GlassCard, Btn, Spinner, StatCard } from '../ui/index';
 import Icon from '../ui/Icon';
+import { ManagerReviews } from '../stations/ReviewParts';
+import { groupUnits, countUnits, countAvailable, portLabel, CONNECTORS } from '../../utils/chargers';
+import { modelOf, capsFor } from '../../config/businessModels';
+import Waterfall from '../commercial/Waterfall';
+import ManagerStatements from './ManagerStatements';
+import { estimatePayback } from '../../utils/commercial';
 
+import { bookingChargerLabel } from '../../utils/chargers';
 const COMMON_FACILITIES = [
   "WiFi", "Restroom", "Parking", "CCTV", "Cafeteria",
   "Air Conditioning", "Waiting Area", "EV Shop", "Car Wash", "Security Guard"
@@ -24,6 +32,68 @@ const ManagerDashboard = ({ user, setActiveView }) => {
   const [editPower, setEditPower] = useState('');
   const [savingSpec, setSavingSpec] = useState(false);
   const [specMsg, setSpecMsg] = useState('');
+  // Add a brand-new charger bay — see routes/stations.js POST /:id/chargers.
+  // Without this, a station created with zero chargers (or one that needs
+  // to grow) had no way to ever get one — chargers could only be edited.
+  const [addingCharger,   setAddingCharger]   = useState(false);
+  const [newChargerType,  setNewChargerType]  = useState('DC Fast');
+  const [newChargerPower, setNewChargerPower] = useState('50');
+  const [newChargerCount, setNewChargerCount] = useState('1');
+  const [paybackInvestment, setPaybackInvestment] = useState('');
+  const [newChargerGuns,  setNewChargerGuns]  = useState('2');   // guns per charger (1 or 2)
+  const [editConnector, setEditConnector] = useState('CCS2');
+  const [editGuns, setEditGuns] = useState('2');
+  const [savingNewCharger, setSavingNewCharger] = useState(false);
+
+  // Revenue-share earnings for this partner's own stations (the API
+  // scopes this server-side — see routes/agreements.js).
+  const [settlement, setSettlement] = useState(null);
+  const [settlementCycle, setSettlementCycle] = useState("Monthly");
+
+  useEffect(() => {
+    api.get(`/agreements/settlements?cycle=${settlementCycle}`).then(res => {
+      if (res.ok) setSettlement(res.data);
+    });
+  }, [settlementCycle]);
+
+  // Rider-reported faults for this manager's stations (the API already
+  // scopes these to stations they own — see routes/faults.js).
+  const [openFaults, setOpenFaults] = useState([]);
+  const [resolvingFault, setResolvingFault] = useState(null);
+
+  useEffect(() => {
+    api.get("/faults?status=Open").then(res => {
+      if (res.ok) setOpenFaults(res.data.faults || []);
+    });
+  }, []);
+
+  const resolveFault = async (faultId) => {
+    setResolvingFault(faultId);
+    const res = await api.put(`/faults/${faultId}/resolve`, {});
+    if (res.ok) {
+      setOpenFaults(prev => prev.filter(f => f._id !== faultId));
+      toast.success("Fault marked resolved.");
+    } else {
+      toast.error(res.error || "Couldn't resolve this fault.");
+    }
+    setResolvingFault(null);
+  };
+
+  const submitAddCharger = async () => {
+    setSavingNewCharger(true);
+    const res = await api.post(`/stations/${station._id}/chargers`, {
+      type: newChargerType, power: Number(newChargerPower), count: Number(newChargerCount), gunsPerCharger: Number(newChargerGuns),
+    });
+    if (res.ok) {
+      setStations(prev => prev.map((s, i) => i === activeIdx ? res.data.station : s));
+      setAddingCharger(false);
+      setNewChargerType('DC Fast'); setNewChargerPower('50'); setNewChargerCount('1');
+      toast.success(`Added ${new Set(res.data.added.map(a => a.unit)).size} charger(s) · ${res.data.added.length} bookable gun(s).`);
+    } else {
+      toast.error(res.error || "Couldn't add charger.");
+    }
+    setSavingNewCharger(false);
+  };
 
   // Settings panel
   const [showSettings,   setShowSettings]   = useState(false);
@@ -91,24 +161,26 @@ const ManagerDashboard = ({ user, setActiveView }) => {
     setUpdatingCharger(null);
   };
 
-  const startEditingSpec = (c) => {
-    setEditingChargerId(c.id);
-    setEditType(c.type);
-    setEditPower(String(c.power));
+  // Hardware belongs to the physical charger (unit), so editing applies to
+  // every gun on it. The server refuses while any gun is reserved/charging.
+  const startEditingSpec = (u) => {
+    setEditingChargerId(u.unit);
+    setEditType(u.type);
+    setEditPower(String(u.power));
+    setEditConnector(u.connectorType || 'CCS2');
+    setEditGuns(String(u.ports.length));
     setSpecMsg('');
   };
 
-  const saveChargerSpec = async (chargerId) => {
+  const saveChargerSpec = async (u) => {
     setSavingSpec(true); setSpecMsg('');
-    const res = await api.put(`/stations/${station._id}/charger/${chargerId}`, {
-      type: editType.trim(), power: Number(editPower),
+    const res = await api.put(`/stations/${station._id}/charger/${u.ports[0].id}`, {
+      type: editType.trim(), power: Number(editPower), connectorType: editConnector, gunsInUnit: Number(editGuns),
     });
     if (res.ok) {
-      setStations(prev => prev.map((s, i) => i === activeIdx
-        ? { ...s, chargers: s.chargers.map(c => c.id === chargerId ? { ...c, type: editType.trim(), power: Number(editPower) } : c) }
-        : s
-      ));
+      setStations(prev => prev.map((s, i) => i === activeIdx ? { ...s, chargers: res.data.station.chargers } : s));
       setEditingChargerId(null);
+      toast.success(res.data.message || 'Charger updated.');
     } else {
       setSpecMsg(res.error || "Couldn't update charger.");
     }
@@ -139,7 +211,7 @@ const ManagerDashboard = ({ user, setActiveView }) => {
       setBookings(prev => prev.map(b => b._id === res.data.booking._id ? { ...b, checkedIn: true, chargingStartedAt: res.data.booking.chargingStartedAt } : b));
       await loadData(); // refresh charger status grid too
     } else {
-      setCheckInMsg(`❌ ${res.error || 'Not found'}`);
+      setCheckInMsg(`❌ ${res.data?.error || res.error || 'Not found'}`);
     }
     setCheckingIn(false);
   };
@@ -188,13 +260,24 @@ const ManagerDashboard = ({ user, setActiveView }) => {
   const upcoming      = myBookings.filter(b => b.status === "Upcoming");
   const completed     = myBookings.filter(b => b.status === "Completed");
   const myRevenue     = completed.reduce((s, b) => s + (b.totalCost || 0), 0);
-  const availChargers = station.chargers?.filter(c => c.status === "Available").length || 0;
+  // An appointed manager (the station has a different owner) runs the station but does not see its money.
+  const ownerRef      = station?.ownerId;
+  const ownerIdStr    = String(ownerRef?._id || ownerRef || "");
+  const finance       = !ownerIdStr || ownerIdStr === String(user._id);
+  const appointedFor  = !finance ? (ownerRef?.name || "the station owner") : null;
+  const availChargers = countAvailable(station.chargers);
+  // What this station's business model lets the signed-in party do.
+  // Admin always can; a Site Host / Managed partner doesn't get hardware controls.
+  const model = modelOf(station);
+  const caps = capsFor(station);
+  const canHardware = user?.role === "Admin" || caps.seesTechnicalControls;
+  const pricingLocked = user?.role !== "Admin" && !caps.controlsPricing;   // price is Chargeway's call for this model
 
   const chargerStatuses  = ["Available", "Maintenance"]; // the only manually-settable states now — see backend note
   const chargerStatusCfg = {
     Available:   { bg: "rgba(16,185,129,0.12)",  border: "rgba(16,185,129,0.5)",  text: "#10b981" },
     Reserved:    { bg: "rgba(245,158,11,0.12)",   border: "rgba(245,158,11,0.5)",  text: "#f59e0b" },
-    Charging:    { bg: "rgba(59,130,246,0.12)",   border: "rgba(59,130,246,0.5)",  text: "#7C6AE8" },
+    Charging:    { bg: "rgba(59,130,246,0.12)",   border: "rgba(59,130,246,0.5)",  text: "#2DD4BF" },
     Maintenance: { bg: "rgba(245,158,11,0.12)",   border: "rgba(245,158,11,0.5)",  text: "#fbbf24" },
   };
 
@@ -203,9 +286,9 @@ const ManagerDashboard = ({ user, setActiveView }) => {
 
       {/* ── Greeting hero ── */}
       <GlassCard className="p-6 relative overflow-hidden"
-        style={{ background: "linear-gradient(120deg, rgba(91,71,224,0.12), rgba(255,138,61,0.05))" }}>
+        style={{ background: "linear-gradient(120deg, rgba(18,181,203,0.12), rgba(34,224,122,0.05))" }}>
         <div className="absolute -top-16 -right-16 w-64 h-64 rounded-full opacity-20 blur-3xl pointer-events-none"
-          style={{ background: "radial-gradient(circle, #FF8A3D, transparent 70%)" }} />
+          style={{ background: "radial-gradient(circle, #22E07A, transparent 70%)" }} />
         <div className="relative">
           <h1 className="text-page text-white">
             {(() => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; })()}, {user?.name?.split(" ")[0]}
@@ -224,9 +307,9 @@ const ManagerDashboard = ({ user, setActiveView }) => {
             <button key={s._id} onClick={() => setActiveIdx(i)}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold border transition-all"
               style={{
-                background:  i === activeIdx ? "rgba(255,138,61,0.15)"  : "rgba(255,255,255,0.04)",
-                borderColor: i === activeIdx ? "rgba(255,138,61,0.5)"   : "rgba(255,255,255,0.1)",
-                color:       i === activeIdx ? "#FF8A3D"                : "#64748b",
+                background:  i === activeIdx ? "rgba(34,224,122,0.15)"  : "rgba(255,255,255,0.04)",
+                borderColor: i === activeIdx ? "rgba(34,224,122,0.5)"   : "rgba(255,255,255,0.1)",
+                color:       i === activeIdx ? "#22E07A"                : "#64748b",
               }}>
               <span className={`w-2 h-2 rounded-full ${s.status === "Online" ? "bg-green-400" : "bg-red-400"}`} />
               {s.name}
@@ -243,7 +326,7 @@ const ManagerDashboard = ({ user, setActiveView }) => {
           </p>
           <h2 className="text-card text-white">{station.name}</h2>
           <p className="text-slate-400">{station.address}</p>
-          <p className="text-slate-500 text-xs mt-1 cw-figure">₹{station.price_per_kwh}/kWh · {station.chargers?.length} chargers</p>
+          <p className="text-slate-500 text-xs mt-1 cw-figure">₹{station.price_per_kwh}/kWh · {countUnits(station.chargers)} chargers · {station.chargers?.length || 0} guns</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           <span className={`px-3 py-1.5 rounded-full text-sm font-bold border ${station.status === "Online" ? "text-green-400 bg-green-400/15 border-green-400/20" : "text-red-400 bg-red-400/15 border-red-400/20"}`}>
@@ -254,116 +337,86 @@ const ManagerDashboard = ({ user, setActiveView }) => {
             {station.status === "Online" ? "Set Offline" : "Set Online"}
           </Btn>
           <Btn variant="outline" onClick={() => setShowSettings(true)} className="gap-2 text-sm">⚙️ Settings</Btn>
-          <Btn variant="outline" onClick={() => setActiveView("analytics")} className="gap-2 text-sm">
+          {finance && <Btn variant="outline" onClick={() => setActiveView("analytics")} className="gap-2 text-sm">
             <Icon name="analytics" className="w-4 h-4" /> Analytics
-          </Btn>
+          </Btn>}
         </div>
       </div>
 
+      {/* Who owns it, who runs it, how it pays — the business model of this station, spelled out. */}
+      <section aria-label="Station business model" data-testid="model-strip" className="rounded-2xl p-5 border"
+        style={{ background: `${model.color}0f`, borderColor: `${model.color}40` }}>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: model.color }}>{model.label}</p>
+            <p className="text-white text-sm mt-1">"{model.statement}"</p>
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-2 mt-4 text-xs">
+          {[["Asset owner", model.relationship.assetOwner], ["Operator", model.relationship.operator], ["Sets pricing", model.relationship.pricingOwner], ["Maintenance", model.relationship.maintenance]].map(([k, v]) => (
+            <div key={k}><dt className="text-slate-500">{k}</dt><dd className="text-slate-100 font-medium mt-0.5">{v}</dd></div>
+          ))}
+        </dl>
+        {!canHardware && (
+          <p className="text-xs text-slate-300 mt-3 pt-3 border-t border-white/10">
+            Chargeway runs the charging hardware at this station, so you don't need to configure it. You'll see activity, earnings and settlements below.
+          </p>
+        )}
+      </section>
+
       {/* Stats */}
+      {appointedFor && (
+        <div className="rounded-2xl border border-teal-300/30 px-4 py-3 text-sm text-teal-100" style={{ background: "rgba(45,212,191,0.07)" }} data-testid="appointed-banner">
+          You manage <b>{station.name}</b> on behalf of <b>{appointedFor}</b>{ownerRef?.phone ? <> ({ownerRef.phone})</> : null}. You run check-ins, sessions and faults. Revenue and settlements are visible to the owner and Admin only.
+        </div>
+      )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="My Revenue"      value={`₹${myRevenue.toFixed(0)}`}                         icon="bolt"     color="#FF8A3D" />
+        {finance ? <StatCard label="My Revenue"      value={`₹${myRevenue.toFixed(0)}`}                         icon="bolt"     color="#22E07A" />
+          : <StatCard label="Charging now" value={upcoming.filter(b => b.checkedIn).length} icon="bolt" color="#22E07A" />}
         <StatCard label="Sessions Done"   value={completed.length}                                    icon="booking"  color="#10b981" />
-        <StatCard label="Active Bookings" value={upcoming.length}                                     icon="booking"  color="#7C6AE8" />
-        <StatCard label="Available"       value={`${availChargers}/${station.chargers?.length || 0}`} icon="stations" color="#a78bfa" />
+        <StatCard label="Active Bookings" value={upcoming.length}                                     icon="booking"  color="#2DD4BF" />
+        <StatCard label="Guns Available"  value={`${availChargers}/${station.chargers?.length || 0}`} icon="stations" color="#5EEAD4" />
       </div>
 
-      {/* Facilities */}
-      {station.facilities?.length > 0 && (
-        <GlassCard className="p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-bold text-slate-300">Station Facilities</h3>
-            <button onClick={() => setShowSettings(true)} className="text-xs text-[#FF8A3D] hover:text-[#FFAB70]">Edit ✏️</button>
+      {openFaults.length > 0 && (
+        <GlassCard className="p-6">
+          <div className="flex items-center gap-2 mb-1">
+            <h3 className="font-bold text-white">🛠 Reported Faults</h3>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ color: "#fbbf24", background: "rgba(251,191,36,0.12)" }}>
+              {openFaults.length} open
+            </span>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {station.facilities.map(f => (
-              <span key={f} className="px-3 py-1 rounded-full text-xs font-semibold"
-                style={{ background: "rgba(255,138,61,0.1)", border: "1px solid rgba(255,138,61,0.2)", color: "#FF8A3D" }}>
-                {f}
-              </span>
+          <p className="text-slate-500 text-xs mb-5">Riders reported these. Open faults lower your station's reliability score until resolved.</p>
+          <div className="space-y-3">
+            {openFaults.map(f => (
+              <div key={f._id} className="rounded-xl p-4 border border-white/10 flex flex-col sm:flex-row sm:items-center gap-3 justify-between"
+                style={{ background: "rgba(255,255,255,0.03)" }}>
+                <div className="min-w-0">
+                  <p className="text-white font-semibold text-sm">
+                    {f.category}
+                    {f.chargerId != null && <span className="text-slate-400 font-normal"> · Charger #{f.chargerId}</span>}
+                  </p>
+                  {f.description && <p className="text-slate-400 text-xs mt-0.5">{f.description}</p>}
+                  <p className="text-slate-500 text-xs mt-1">
+                    {f.stationId?.name} · reported by {f.reportedBy?.name || "a rider"} · {new Date(f.createdAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <Btn onClick={() => resolveFault(f._id)} loading={resolvingFault === f._id} className="text-xs px-4 py-2 flex-shrink-0">
+                  ✓ Mark Resolved
+                </Btn>
+              </div>
             ))}
           </div>
         </GlassCard>
       )}
 
-      {/* Charger Management */}
-      <GlassCard className="p-6">
-        <h3 className="font-bold text-white mb-1">Charger Management</h3>
-        <p className="text-slate-500 text-xs mb-5">Reserved/Charging follow bookings automatically — click Available or Maintenance to manually take a charger in or out of service.</p>
-        <div className="space-y-3">
-          {station.chargers?.map(c => {
-            const cfg        = chargerStatusCfg[c.status] || chargerStatusCfg.Maintenance;
-            const isUpdating = updatingCharger === c.id;
-            return (
-              <div key={c.id} className="flex items-center gap-4 p-4 rounded-xl border border-white/10 flex-wrap"
-                style={{ background: "rgba(255,255,255,0.02)" }}>
-                <div className="w-12 h-12 rounded-xl flex items-center justify-center font-black text-lg flex-shrink-0"
-                  style={{ background: cfg.bg, border: `2px solid ${cfg.border}`, color: cfg.text }}>
-                  #{c.id}
-                </div>
-                <div className="flex-1 min-w-0">
-                  {editingChargerId === c.id ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input value={editType} onChange={e => setEditType(e.target.value)} placeholder="e.g. DC Ultra Fast"
-                        className="w-36 px-2.5 py-1.5 rounded-lg text-sm text-white outline-none border"
-                        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.15)" }} />
-                      <input value={editPower} onChange={e => setEditPower(e.target.value)} type="number" min="1" max="1000" placeholder="kW"
-                        className="w-20 px-2.5 py-1.5 rounded-lg text-sm text-white outline-none border cw-figure"
-                        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.15)" }} />
-                      <button onClick={() => saveChargerSpec(c.id)} disabled={savingSpec || !editType.trim() || !editPower}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white" style={{ background: "#FF8A3D", opacity: savingSpec ? 0.6 : 1 }}>
-                        {savingSpec ? "Saving..." : "Save"}
-                      </button>
-                      <button onClick={() => setEditingChargerId(null)} className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white">
-                        Cancel
-                      </button>
-                      {specMsg && <p className="text-red-400 text-xs w-full">{specMsg}</p>}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <div>
-                        <p className="text-white font-semibold">{c.type} · {c.power}kW</p>
-                        <p className="text-xs font-semibold mt-0.5" style={{ color: cfg.text }}>{c.status}</p>
-                      </div>
-                      {!["Reserved", "Charging"].includes(c.status) && (
-                        <button onClick={() => startEditingSpec(c)} title="Upgrade/change hardware (type, power)"
-                          className="text-slate-500 hover:text-[#FF8A3D] transition-colors flex-shrink-0">
-                          <Icon name="edit" className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="flex gap-2 flex-wrap">
-                  {chargerStatuses.map(s => (
-                    <button key={s}
-                      onClick={() => !isUpdating && c.status !== s && updateChargerStatus(c.id, s)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all"
-                      style={{
-                        background:  c.status === s ? chargerStatusCfg[s].bg     : "rgba(255,255,255,0.03)",
-                        borderColor: c.status === s ? chargerStatusCfg[s].border  : "rgba(255,255,255,0.1)",
-                        color:       c.status === s ? chargerStatusCfg[s].text    : "#64748b",
-                        cursor:      isUpdating || c.status === s ? "default"     : "pointer",
-                        opacity:     isUpdating ? 0.5 : 1,
-                      }}>
-                      {isUpdating && c.status !== s ? "..." : s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </GlassCard>
-
+      {/* ── Daily tools first: what a manager does standing at the station ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Rider Check-in */}
         <GlassCard className="p-6">
           <h3 className="font-bold text-slate-300 mb-1">Verify & Start Charging</h3>
           <p className="text-slate-500 text-xs mb-3">
             Enter the 4-digit PIN the rider reads out — this confirms arrival and starts their session.
-            Verify it the moment they hand it to you: this timestamp is what any late-arrival fee is
-            measured against, so a delay on your end can unfairly cost the rider.
           </p>
           <div className="flex gap-2">
             <input value={checkInCode} onChange={e => setCheckInCode(e.target.value)}
@@ -380,7 +433,7 @@ const ManagerDashboard = ({ user, setActiveView }) => {
         <GlassCard className="p-6">
           <h3 className="font-bold text-slate-300 mb-4">
             Upcoming Bookings
-            {upcoming.length > 0 && <span className="ml-2 text-xs bg-[#7C6AE8]/20 text-[#7C6AE8] px-2 py-0.5 rounded-full">{upcoming.length}</span>}
+            {upcoming.length > 0 && <span className="ml-2 text-xs bg-[#2DD4BF]/20 text-[#2DD4BF] px-2 py-0.5 rounded-full">{upcoming.length}</span>}
           </h3>
           {upcoming.length === 0 ? (
             <div className="text-center py-8"><p className="text-slate-500 text-sm">No upcoming bookings</p></div>
@@ -398,8 +451,8 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full text-slate-500" style={{ background: "rgba(255,255,255,0.05)" }}>🕒 Reserved — not arrived</span>
                       )}
                     </div>
-                    <p className="text-slate-400 text-xs">Charger #{b.chargerId} · {b.timeSlot} · {b.date}</p>
-                    <p className="text-[#FF8A3D] text-xs font-bold cw-figure">
+                    <p className="text-slate-400 text-xs">{bookingChargerLabel(b)} · {b.timeSlot} · {b.date}</p>
+                    <p className="text-[#22E07A] text-xs font-bold cw-figure">
                       ₹{b.totalCost}
                       {b.paymentMethod === "Cash" && (
                         <span className="ml-1.5 text-amber-400 font-semibold">· Collect cash</span>
@@ -413,7 +466,144 @@ const ManagerDashboard = ({ user, setActiveView }) => {
           )}
         </GlassCard>
 
-        {/* Recent Sessions */}
+      </div>
+
+      {/* Charger Management */}
+      <GlassCard className="p-6">
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="font-bold text-white">Charger Management</h3>
+          {canHardware && (
+            <button onClick={() => setAddingCharger(o => !o)} className="text-xs font-semibold text-[#22E07A] hover:underline">
+              {addingCharger ? "Cancel" : "+ Add Charger"}
+            </button>
+          )}
+        </div>
+        <p className="text-slate-500 text-xs mb-5">Each charger can have two guns, and riders book a specific gun. Reserved/Charging follow bookings automatically — set a gun to Available or Maintenance to take it in or out of service.</p>
+
+        {addingCharger && (
+          <div className="flex items-center gap-2 mb-5 p-3 rounded-xl border border-white/10" style={{ background: "rgba(34,224,122,0.04)" }}>
+            <select value={newChargerType} onChange={e => setNewChargerType(e.target.value)}
+              className="flex-1 rounded-lg px-3 py-2 text-white text-xs outline-none border"
+              style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+              {["DC Fast", "AC Slow", "DC Ultra-Fast", "AC Level 2"].map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <input type="number" value={newChargerPower} onChange={e => setNewChargerPower(e.target.value)} placeholder="kW"
+              className="w-20 rounded-lg px-3 py-2 text-white text-xs outline-none border cw-figure"
+              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
+            <input type="number" min="1" value={newChargerCount} onChange={e => setNewChargerCount(e.target.value)} placeholder="Qty" aria-label="Number of chargers"
+              className="w-16 rounded-lg px-3 py-2 text-white text-xs outline-none border cw-figure"
+              style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
+            <select value={newChargerGuns} onChange={e => setNewChargerGuns(e.target.value)} aria-label="Guns per charger"
+              className="w-24 rounded-lg px-2 py-2 text-white text-xs outline-none border"
+              style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+              <option value="1">1 gun</option>
+              <option value="2">2 guns</option>
+            </select>
+            <Btn onClick={submitAddCharger} loading={savingNewCharger} className="text-xs px-4 py-2">Add</Btn>
+          </div>
+        )}
+
+        {(!station.chargers || station.chargers.length === 0) && !addingCharger && (
+          <div className="text-center py-8">
+            <p className="text-slate-500 text-sm mb-3">No chargers set up yet — riders can't book a station with nothing to book.</p>
+            <button onClick={() => setAddingCharger(true)} className="text-[#22E07A] text-sm font-semibold hover:underline">+ Add your first charger</button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
+          {groupUnits(station.chargers).map(u => {
+            const unitBusy = u.ports.some(p => ["Reserved", "Charging"].includes(p.status));
+            const editing  = editingChargerId === u.unit;
+            return (
+              <div key={u.unit} className="rounded-xl border border-white/10 p-4" style={{ background: "rgba(255,255,255,0.02)" }}>
+                <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
+                  <div className="min-w-0">
+                    <p className="text-white font-bold">Charger {u.unit}</p>
+                    {!editing && <p className="text-slate-400 text-xs mt-0.5">{u.type} · {u.power}kW{u.connectorType ? ` · ${u.connectorType}` : ""} · {u.ports.length} gun{u.ports.length === 1 ? "" : "s"}</p>}
+                  </div>
+                  {!editing && canHardware && (
+                    unitBusy
+                      ? <span className="text-[11px] text-slate-500">Hardware locked while a gun is in use</span>
+                      : <button onClick={() => startEditingSpec(u)} className="text-xs font-semibold text-[#22E07A] hover:underline flex items-center gap-1" title="Change type, power, connector or number of guns">
+                          <Icon name="edit" className="w-3.5 h-3.5" /> Edit hardware
+                        </button>
+                  )}
+                </div>
+
+                {editing && (
+                  <div className="flex flex-wrap items-end gap-2 mb-3 p-3 rounded-lg" style={{ background: "rgba(34,224,122,0.05)" }}>
+                    <label className="text-[11px] text-slate-400">Type
+                      <input value={editType} onChange={e => setEditType(e.target.value)} placeholder="e.g. DC Ultra-Fast"
+                        className="block w-36 mt-1 px-2.5 py-1.5 rounded-lg text-sm text-white outline-none border" style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.15)" }} />
+                    </label>
+                    <label className="text-[11px] text-slate-400">Power (kW)
+                      <input value={editPower} onChange={e => setEditPower(e.target.value)} type="number" min="1" max="1000"
+                        className="block w-24 mt-1 px-2.5 py-1.5 rounded-lg text-sm text-white outline-none border cw-figure" style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.15)" }} />
+                    </label>
+                    <label className="text-[11px] text-slate-400">Connector
+                      <select value={editConnector} onChange={e => setEditConnector(e.target.value)}
+                        className="block mt-1 px-2.5 py-1.5 rounded-lg text-sm text-white outline-none border" style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.15)" }}>
+                        {CONNECTORS.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-[11px] text-slate-400">Guns
+                      <select value={editGuns} onChange={e => setEditGuns(e.target.value)}
+                        className="block mt-1 px-2.5 py-1.5 rounded-lg text-sm text-white outline-none border" style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.15)" }}>
+                        <option value="1">1 gun</option>
+                        <option value="2">2 guns</option>
+                      </select>
+                    </label>
+                    <button onClick={() => saveChargerSpec(u)} disabled={savingSpec || !editType.trim() || !editPower}
+                      className="px-3 py-2 rounded-lg text-xs font-semibold text-white" style={{ background: "#22E07A", opacity: savingSpec ? 0.6 : 1 }}>
+                      {savingSpec ? "Saving..." : "Save"}
+                    </button>
+                    <button onClick={() => setEditingChargerId(null)} className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white">Cancel</button>
+                    {specMsg && <p className="text-red-400 text-xs w-full">{specMsg}</p>}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {u.ports.map(c => {
+                    const cfg        = chargerStatusCfg[c.status] || chargerStatusCfg.Maintenance;
+                    const isUpdating = updatingCharger === c.id;
+                    return (
+                      <div key={c.id} className="flex items-center gap-3 flex-wrap">
+                        <div className="min-w-[88px]">
+                          <p className="text-sm font-semibold text-white">{c.unit != null && c.gunsInUnit > 1 ? `Gun ${c.gun}` : "Gun"}</p>
+                          <p className="text-xs font-semibold" style={{ color: cfg.text }}>{c.status}</p>
+                        </div>
+                        <div className="flex gap-2 flex-wrap">
+                          {chargerStatuses.map(st => (
+                            <button key={st}
+                              onClick={() => !isUpdating && c.status !== st && updateChargerStatus(c.id, st)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all"
+                              style={{
+                                background:  c.status === st ? chargerStatusCfg[st].bg    : "rgba(255,255,255,0.03)",
+                                borderColor: c.status === st ? chargerStatusCfg[st].border : "rgba(255,255,255,0.1)",
+                                color:       c.status === st ? chargerStatusCfg[st].text   : "#64748b",
+                                cursor:      isUpdating || c.status === st ? "default" : "pointer",
+                                opacity:     isUpdating ? 0.5 : 1,
+                              }}>
+                              {isUpdating && c.status !== st ? "..." : st}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </GlassCard>
+
+      {!model.caps.receivesRevenueShare || !finance ? null : <ManagerStatements station={station} />}
+
+      {/* Rider reviews for the selected station, with reply box (own stations only, enforced server-side) */}
+      <ManagerReviews station={station} user={user} />
+
+      {/* Recent Sessions */}
         <GlassCard className="p-6">
           <h3 className="font-bold text-slate-300 mb-4">Recent Sessions</h3>
           {completed.length === 0 ? (
@@ -425,7 +615,7 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                   style={{ background: "rgba(16,185,129,0.03)" }}>
                   <div>
                     <p className="text-white text-sm font-semibold">{b.userId?.name || "User"}</p>
-                    <p className="text-slate-400 text-xs">Charger #{b.chargerId} · {b.date}</p>
+                    <p className="text-slate-400 text-xs">{bookingChargerLabel(b)} · {b.date}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-green-400 font-bold text-sm">₹{b.totalCost}</p>
@@ -436,7 +626,97 @@ const ManagerDashboard = ({ user, setActiveView }) => {
             </div>
           )}
         </GlassCard>
-      </div>
+
+      {/* Revenue share & settlement — what this partner has actually
+          earned. Figures come from snapshot fields frozen onto each
+          booking at the time it happened, so a later rate change can
+          never retroactively alter past earnings. */}
+      {finance && settlement?.totals?.sessions > 0 && (
+        <GlassCard className="p-6">
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-1">
+            <h3 className="font-bold text-white">💰 {model.shareLabel === "Chargeway revenue" ? "Your Earnings" : `${model.shareLabel} & settlement`}</h3>
+            <select value={settlementCycle} onChange={e => setSettlementCycle(e.target.value)}
+              className="rounded-lg px-3 py-1.5 text-white text-xs outline-none border"
+              style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+              <option value="Weekly">Last 7 days</option>
+              <option value="Monthly">Last month</option>
+              <option value="Quarterly">Last 3 months</option>
+            </select>
+          </div>
+          <p className="text-slate-500 text-xs mb-5">
+            Based on {settlement.totals.sessions} completed, paid session{settlement.totals.sessions === 1 ? "" : "s"} at your station{settlement.settlements.length === 1 ? "" : "s"}.
+          </p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
+            {[
+              { l: "Your earnings",     v: `₹${settlement.totals.partnerPayout.toLocaleString("en-IN")}`, c: "#4ade80" },
+              { l: "Gross revenue",   v: `₹${settlement.totals.grossRevenue.toLocaleString("en-IN")}`,  c: "#ffffff" },
+              { l: "Chargeway total", v: `₹${settlement.totals.chargewayTotal.toLocaleString("en-IN")}`, c: "#5EEAD4" },
+              { l: "Energy sold",     v: `${settlement.totals.energyKwh} kWh`,                          c: "#38bdf8" },
+            ].map(s => (
+              <div key={s.l} className="rounded-xl p-3 border border-white/10" style={{ background: "rgba(255,255,255,0.03)" }}>
+                <p className="text-slate-500 text-[10px] uppercase tracking-wider font-semibold">{s.l}</p>
+                <p className="text-lg font-black cw-figure mt-1" style={{ color: s.c }}>{s.v}</p>
+              </div>
+            ))}
+          </div>
+
+          {settlement.settlements.length > 1 && (
+            <div className="space-y-2">
+              {settlement.settlements.map(r => (
+                <div key={r.stationId} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2" style={{ background: "rgba(255,255,255,0.03)" }}>
+                  <div className="min-w-0">
+                    <p className="text-white text-sm font-medium truncate">{r.stationName}</p>
+                    <p className="text-slate-500 text-xs cw-figure">{r.sessions} sessions · {r.energyKwh} kWh</p>
+                  </div>
+                  <p className="text-emerald-400 font-bold cw-figure flex-shrink-0">₹{r.partnerPayout.toLocaleString("en-IN")}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(() => {
+            const row = settlement.settlements.find(r => String(r.stationId) === String(station._id));
+            if (!row) return <p className="text-slate-500 text-xs mt-4">No completed, paid sessions at this station in this period yet.</p>;
+            const days = settlement.period ? Math.max(1, Math.round((new Date(settlement.period.to) - new Date(settlement.period.from)) / 86400000)) : 30;
+            const payback = model.key === "franchise" ? estimatePayback({ investment: Number(paybackInvestment), periodShare: row.partnerPayout, periodDays: days }) : null;
+            return (
+              <div className="mt-5 space-y-5">
+                <Waterfall modelKey={model.key} totals={row} title={`${station.name}: how this settlement is calculated`} />
+                {model.key === "franchise" && (
+                  <div className="rounded-xl p-4 border border-white/10" style={{ background: "rgba(255,255,255,0.03)" }}>
+                    <label htmlFor="payback-inv" className="text-xs font-semibold text-slate-300">Payback estimate (optional)</label>
+                    <div className="flex items-center gap-3 mt-2 flex-wrap">
+                      <input id="payback-inv" type="number" min="0" value={paybackInvestment} onChange={e => setPaybackInvestment(e.target.value)} placeholder="Your total investment (₹)"
+                        className="w-56 px-3 py-2 rounded-lg text-sm text-white outline-none border border-white/15 cw-figure" style={{ background: "rgba(255,255,255,0.05)" }} />
+                      {payback && <p className="text-sm text-slate-200">≈ <b className="text-white">{payback.months} months</b> at <span className="cw-figure">₹{payback.monthly.toLocaleString("en-IN")}</span>/month</p>}
+                    </div>
+                    <p className="text-[11px] text-amber-400/90 mt-2">Estimate only. It assumes this period's actual share repeats every month, which may not happen. It is not a guarantee of income.</p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </GlassCard>
+      )}
+
+      {/* Facilities */}
+      {station.facilities?.length > 0 && (
+        <GlassCard className="p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-bold text-slate-300">Station Facilities</h3>
+            <button onClick={() => setShowSettings(true)} className="text-xs text-[#22E07A] hover:text-[#7CF2AE]">Edit ✏️</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {station.facilities.map(f => (
+              <span key={f} className="px-3 py-1 rounded-full text-xs font-semibold"
+                style={{ background: "rgba(34,224,122,0.1)", border: "1px solid rgba(34,224,122,0.2)", color: "#22E07A" }}>
+                {f}
+              </span>
+            ))}
+          </div>
+        </GlassCard>
+      )}
 
       {/* ── Settings Modal ── */}
       <AnimatePresence>
@@ -464,14 +744,14 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                   <label className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-2 block">Station Name</label>
                   <input type="text" value={newName} onChange={e => setNewName(e.target.value)}
                     className="w-full rounded-xl px-4 py-3 text-white outline-none border transition-all"
-                    style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+                    style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
                 </div>
 
                 <div className="mb-4">
                   <label className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-2 block">Address</label>
                   <input type="text" value={newAddress} onChange={e => setNewAddress(e.target.value)}
                     className="w-full rounded-xl px-4 py-3 text-white outline-none border transition-all"
-                    style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+                    style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
                 </div>
 
                 <div className="mb-4">
@@ -479,22 +759,23 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                   <div className="grid grid-cols-2 gap-3">
                     <input type="number" value={newLat} onChange={e => setNewLat(e.target.value)} placeholder="Latitude"
                       className="w-full rounded-xl px-4 py-3 text-white outline-none border"
-                      style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+                      style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
                     <input type="number" value={newLng} onChange={e => setNewLng(e.target.value)} placeholder="Longitude"
                       className="w-full rounded-xl px-4 py-3 text-white outline-none border"
-                      style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+                      style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
                   </div>
-                  <p className="text-slate-600 text-xs mt-1.5">💡 Right-click on <a href="https://maps.google.com" target="_blank" rel="noreferrer" className="text-[#FF8A3D] hover:underline">Google Maps</a> → copy coordinates</p>
+                  <p className="text-slate-600 text-xs mt-1.5">💡 Right-click on <a href="https://maps.google.com" target="_blank" rel="noreferrer" className="text-[#22E07A] hover:underline">Google Maps</a> → copy coordinates</p>
                 </div>
 
                 <div className="mb-6">
                   <label className="text-xs text-slate-500 uppercase tracking-wider font-semibold mb-2 block">Price per kWh (₹)</label>
+                  {pricingLocked && <p className="text-xs text-amber-300 mb-2" data-testid="pricing-locked">🔒 Chargeway sets pricing at this station under its {model.label} terms. To change it, contact Chargeway.</p>}
                   <div className="flex items-center gap-3">
                     <div className="relative flex-1">
-                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#FF8A3D] font-bold">₹</span>
-                      <input type="number" min="0.1" step="0.1" value={newPrice} onChange={e => setNewPrice(e.target.value)}
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#22E07A] font-bold">₹</span>
+                      <input type="number" min="0.1" step="0.1" value={newPrice} disabled={pricingLocked} onChange={e => setNewPrice(e.target.value)}
                         className="w-full rounded-xl pl-8 pr-4 py-3 text-white outline-none border"
-                        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,138,61,0.3)" }} />
+                        style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(34,224,122,0.3)" }} />
                     </div>
                     <span className="text-slate-500 text-sm">per kWh</span>
                   </div>
@@ -509,9 +790,9 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                         <button key={f} onClick={() => toggleFacility(f)}
                           className="px-3 py-1.5 rounded-full text-xs font-semibold border transition-all"
                           style={{
-                            background:  active ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.04)",
-                            borderColor: active ? "rgba(255,138,61,0.5)"  : "rgba(255,255,255,0.1)",
-                            color:       active ? "#FF8A3D"               : "#64748b",
+                            background:  active ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.04)",
+                            borderColor: active ? "rgba(34,224,122,0.5)"  : "rgba(255,255,255,0.1)",
+                            color:       active ? "#22E07A"               : "#64748b",
                           }}>
                           {active ? "✓ " : "+ "}{f}
                         </button>
@@ -526,7 +807,7 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                       style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
                     <button onClick={addCustomFacility}
                       className="px-4 py-2.5 rounded-xl text-sm font-semibold"
-                      style={{ background: "rgba(255,138,61,0.15)", border: "1px solid rgba(255,138,61,0.3)", color: "#FF8A3D" }}>Add</button>
+                      style={{ background: "rgba(34,224,122,0.15)", border: "1px solid rgba(34,224,122,0.3)", color: "#22E07A" }}>Add</button>
                   </div>
                   {facilities.filter(f => !COMMON_FACILITIES.includes(f)).length > 0 && (
                     <div className="flex flex-wrap gap-2 mt-3">
@@ -535,7 +816,7 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                           style={{ background: "rgba(168,85,247,0.15)", border: "1px solid rgba(168,85,247,0.3)", color: "#c084fc" }}>
                           {f}
                           <button onClick={() => setFacilities(prev => prev.filter(x => x !== f))}
-                            className="text-purple-400 hover:text-red-400 font-bold">×</button>
+                            className="text-teal-400 hover:text-red-400 font-bold">×</button>
                         </span>
                       ))}
                     </div>
@@ -549,9 +830,9 @@ const ManagerDashboard = ({ user, setActiveView }) => {
                       <p className="text-white font-semibold text-sm">Time-of-Use Pricing</p>
                       <p className="text-slate-500 text-xs mt-0.5">Set your busy hours here — the rate multiplier and platform fee are set platform-wide by ChargeWay admin, so pricing stays consistent across every station.</p>
                     </div>
-                    <button onClick={() => setPeakPricing(p => ({ ...p, enabled: !p.enabled }))}
+                    <button disabled={pricingLocked} aria-label="Toggle time-of-use pricing" onClick={() => setPeakPricing(p => ({ ...p, enabled: !p.enabled }))}
                       className="relative w-10 h-6 rounded-full flex-shrink-0 transition-all"
-                      style={{ background: peakPricing?.enabled ? "#FF8A3D" : "rgba(255,255,255,0.15)" }}>
+                      style={{ background: peakPricing?.enabled ? "#22E07A" : "rgba(255,255,255,0.15)" }}>
                       <span className="absolute top-1 w-4 h-4 rounded-full bg-white transition-all" style={{ left: peakPricing?.enabled ? 20 : 4 }} />
                     </button>
                   </div>

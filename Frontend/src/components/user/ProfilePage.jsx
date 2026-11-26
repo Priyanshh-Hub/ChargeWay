@@ -39,10 +39,10 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
   const initials = user.name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
 
   const roleColor = {
-    'User':            { bg: 'rgba(255,138,61,0.15)',   border: 'rgba(255,138,61,0.4)',   text: '#FF8A3D'  },
+    'User':            { bg: 'rgba(34,224,122,0.15)',   border: 'rgba(34,224,122,0.4)',   text: '#22E07A'  },
     'Station Manager': { bg: 'rgba(99,102,241,0.15)',  border: 'rgba(99,102,241,0.4)',  text: '#818cf8'  },
     'Admin':           { bg: 'rgba(239,68,68,0.15)',   border: 'rgba(239,68,68,0.4)',   text: '#f87171'  },
-  }[user.role] || { bg: 'rgba(255,138,61,0.15)', border: 'rgba(255,138,61,0.4)', text: '#FF8A3D' };
+  }[user.role] || { bg: 'rgba(34,224,122,0.15)', border: 'rgba(34,224,122,0.4)', text: '#22E07A' };
 
   const handleSave = async () => {
     setLoading(true); setError(''); setSuccess('');
@@ -112,7 +112,7 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
       <GlassCard className="p-6">
         <div className="flex items-center gap-5">
           <div className="w-20 h-20 rounded-2xl flex items-center justify-center text-3xl font-black text-white shrink-0"
-            style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)" }}>
+            style={{ background: "linear-gradient(135deg,#12B5CB,#22E07A)" }}>
             {initials}
           </div>
           <div className="flex-1">
@@ -130,7 +130,7 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
           </div>
           <button onClick={() => { setEditMode(!editMode); setSuccess(''); setError(''); }}
             className="px-4 py-2 rounded-xl text-sm font-semibold border transition-all"
-            style={{ background: editMode ? 'rgba(239,68,68,0.1)' : 'rgba(255,138,61,0.1)', borderColor: editMode ? 'rgba(239,68,68,0.3)' : 'rgba(255,138,61,0.3)', color: editMode ? '#f87171' : '#FF8A3D' }}>
+            style={{ background: editMode ? 'rgba(239,68,68,0.1)' : 'rgba(34,224,122,0.1)', borderColor: editMode ? 'rgba(239,68,68,0.3)' : 'rgba(34,224,122,0.3)', color: editMode ? '#f87171' : '#22E07A' }}>
             {editMode ? 'Cancel' : '✏️ Edit'}
           </button>
         </div>
@@ -150,7 +150,7 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
             {editMode ? (
               <input value={name} onChange={e => setName(e.target.value)}
                 className="w-full rounded-xl px-4 py-3 text-white outline-none border transition-all"
-                style={{ background: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,138,61,0.4)' }} />
+                style={{ background: 'rgba(255,255,255,0.05)', borderColor: 'rgba(34,224,122,0.4)' }} />
             ) : (
               <div className="px-4 py-3 rounded-xl text-white" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
                 {user.name}
@@ -174,7 +174,7 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
             {editMode ? (
               <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="Enter phone number"
                 className="w-full rounded-xl px-4 py-3 text-white outline-none border transition-all"
-                style={{ background: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,138,61,0.4)' }} />
+                style={{ background: 'rgba(255,255,255,0.05)', borderColor: 'rgba(34,224,122,0.4)' }} />
             ) : (
               <div className="px-4 py-3 rounded-xl text-white" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
                 {user.phone || <span className="text-slate-500">Not provided</span>}
@@ -237,8 +237,8 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
       {user.role === "User" && setActiveView && (
         <GlassCard className="p-6 flex items-center justify-between flex-wrap gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ background: "rgba(255,138,61,0.1)" }}>
-              <Icon name="car" className="w-5 h-5 text-[#FF8A3D]" />
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ background: "rgba(34,224,122,0.1)" }}>
+              <Icon name="car" className="w-5 h-5 text-[#22E07A]" />
             </div>
             <div>
               <h3 className="font-bold text-slate-300">My Vehicles</h3>
@@ -266,7 +266,7 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
               </div>
               <button onClick={() => togglePref(p.key)} disabled={prefsLoading}
                 className="w-11 h-6 rounded-full relative transition-all flex-shrink-0"
-                style={{ background: prefs[p.key] ? "linear-gradient(135deg,#5B47E0,#FF8A3D)" : "rgba(255,255,255,0.1)" }}
+                style={{ background: prefs[p.key] ? "linear-gradient(135deg,#12B5CB,#22E07A)" : "rgba(255,255,255,0.1)" }}
                 aria-pressed={prefs[p.key]} role="switch">
                 <motion.span className="absolute top-1 w-4 h-4 rounded-full bg-white"
                   animate={{ left: prefs[p.key] ? 22 : 4 }} transition={{ duration: 0.15 }} />

@@ -9,19 +9,28 @@ import Icon from '../ui/Icon';
 
 const CO2_PER_KWH = 0.82;
 
+import ModelRevenueCard from './ModelRevenueCard';
+
 const AnalyticsView = ({ isAdmin, user }) => {
   const [data,        setData]        = useState(null);
   const [loading,     setLoading]     = useState(true);
   const [downloading, setDownloading] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [asked, setAsked] = useState(false);
 
   useEffect(() => {
     (async () => {
       const res = await api.get("/analytics");
       if (res.ok) setData(res.data);
+      else if (res.data?.code === "PLAN_REQUIRED") setLocked(true);
       setLoading(false);
     })();
   }, []);
 
+  const requestGrowth = async () => {
+    const r = await api.post("/station-plans/subscription/request", {});
+    if (r.ok) { setAsked(true); toast.success("Request sent. We'll contact you with the price."); } else toast.error(r.data?.error || "Couldn't send the request");
+  };
   const downloadExcel = async () => {
     setDownloading(true);
     try {
@@ -37,6 +46,15 @@ const AnalyticsView = ({ isAdmin, user }) => {
   };
 
   if (loading) return <Spinner text="Loading analytics..." />;
+  if (locked) return (
+    <div className="max-w-xl mx-auto text-center py-16" data-testid="analytics-locked">
+      <h2 className="text-page text-white">Analytics is part of the Growth plan</h2>
+      <p className="text-slate-400 mt-3">Independent stations get a live dashboard, bookings, faults and settlement statements on Basic. Growth adds the Analytics page and priority support.</p>
+      {asked ? <p className="text-[#22E07A] mt-6">Request sent. We'll contact you with the price.</p>
+        : <button onClick={requestGrowth} className="mt-6 px-7 py-3 rounded-xl" style={{ background: "linear-gradient(135deg, #22E07A, #12B5CB)", color: "#04130B" }}>Request Growth</button>}
+    </div>
+  );
+
   if (!data)   return <Alert message="Could not load analytics." />;
 
   const { months, monthlyRevenue, monthlySessions, monthlyUsers, stationRevenue, totals } = data;
@@ -60,9 +78,9 @@ const AnalyticsView = ({ isAdmin, user }) => {
 
       {/* Main Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total Revenue"  value={`₹${((totals?.revenue || 0) / 1000).toFixed(1)}K`} icon="bolt"     color="#FF8A3D" />
-        <StatCard label="Total Users"    value={totals?.users    || 0}                              icon="users"    color="#7C6AE8" />
-        <StatCard label="Total Bookings" value={totals?.bookings || 0}                              icon="booking"  color="#a78bfa" />
+        <StatCard label="Total Revenue"  value={`₹${((totals?.revenue || 0) / 1000).toFixed(1)}K`} icon="bolt"     color="#22E07A" />
+        <StatCard label="Total Users"    value={totals?.users    || 0}                              icon="users"    color="#2DD4BF" />
+        <StatCard label="Total Bookings" value={totals?.bookings || 0}                              icon="booking"  color="#5EEAD4" />
         <StatCard label="Stations"       value={totals?.stations || 0}                              icon="stations" color="#10b981" />
       </div>
 
@@ -79,7 +97,7 @@ const AnalyticsView = ({ isAdmin, user }) => {
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { label: "Total Energy Delivered", value: `${totalEnergy.toFixed ? Number(totalEnergy).toFixed(1) : totalEnergy} kWh`, color: "#FF8A3D" },
+            { label: "Total Energy Delivered", value: `${totalEnergy.toFixed ? Number(totalEnergy).toFixed(1) : totalEnergy} kWh`, color: "#22E07A" },
             { label: "CO₂ Saved",              value: `${totalCO2kg} kg`,                                                           color: "#10b981" },
             { label: "In Tonnes",              value: `${totalCO2t} t`,                                                             color: "#34d399" },
             { label: "Trees Equivalent",       value: `~${Math.round(totalCO2kg / 21)} trees`,                                      color: "#6ee7b7", note: "1 tree absorbs ~21 kg CO₂/yr" },
@@ -98,8 +116,8 @@ const AnalyticsView = ({ isAdmin, user }) => {
         <GlassCard className="p-6 lg:col-span-2">
           <h3 className="font-bold text-white mb-1">Monthly Revenue</h3>
           <p className="text-slate-500 text-xs mb-4">Real data from database</p>
-          <Sparkline data={monthlyRevenue} color="#FF8A3D" height={70} />
-          <BarChart data={monthlyRevenue.map(v => v / 100)} labels={months} color="#5B47E0" />
+          <Sparkline data={monthlyRevenue} color="#22E07A" height={70} />
+          <BarChart data={monthlyRevenue.map(v => v / 100)} labels={months} color="#12B5CB" />
         </GlassCard>
         <GlassCard className="p-6">
           <h3 className="font-bold text-white mb-4">Revenue by Station</h3>
@@ -108,10 +126,10 @@ const AnalyticsView = ({ isAdmin, user }) => {
               <div key={name}>
                 <div className="flex justify-between text-xs mb-1">
                   <span className="text-slate-300 truncate max-w-[130px]">{name}</span>
-                  <span className="text-[#FF8A3D] font-bold">₹{rev.toFixed(0)}</span>
+                  <span className="text-[#22E07A] font-bold">₹{rev.toFixed(0)}</span>
                 </div>
                 <div className="h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.05)" }}>
-                  <motion.div className="h-full rounded-full" style={{ background: "linear-gradient(90deg,#5B47E0,#FF8A3D)" }}
+                  <motion.div className="h-full rounded-full" style={{ background: "linear-gradient(90deg,#12B5CB,#22E07A)" }}
                     initial={{ width: 0 }} animate={{ width: `${(rev / maxRev) * 100}%` }} transition={{ duration: 1 }} />
                 </div>
               </div>
@@ -123,15 +141,16 @@ const AnalyticsView = ({ isAdmin, user }) => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <GlassCard className="p-6">
           <h3 className="font-bold text-white mb-4">User Growth</h3>
-          <Sparkline data={monthlyUsers} color="#7C6AE8" height={80} />
+          <Sparkline data={monthlyUsers} color="#2DD4BF" height={80} />
           <div className="flex justify-between mt-2 text-xs text-slate-500"><span>{months[0]}</span><span>{months[months.length - 1]}</span></div>
         </GlassCard>
         <GlassCard className="p-6">
           <h3 className="font-bold text-white mb-4">Sessions per Month</h3>
-          <Sparkline data={monthlySessions} color="#a78bfa" height={80} />
+          <Sparkline data={monthlySessions} color="#5EEAD4" height={80} />
           <div className="flex justify-between mt-2 text-xs text-slate-500"><span>{months[0]}</span><span>{months[months.length - 1]}</span></div>
         </GlassCard>
       </div>
+      {isAdmin && <ModelRevenueCard />}
     </div>
   );
 };

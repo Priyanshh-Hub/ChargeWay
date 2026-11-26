@@ -76,10 +76,10 @@ const ForgotPasswordModal = ({ open, onClose, initialEmail = "" }) => {
             If an account exists for <span className="text-white font-medium">{email}</span>, a reset link is on its way.
           </p>
           {isDev && devUrl && (
-            <div className="p-3 rounded-xl text-xs" style={{ background: "rgba(255,138,61,0.05)", border: "1px solid rgba(255,138,61,0.15)" }}>
-              <p className="text-[#FF8A3D] font-semibold mb-1">Dev mode — no email server configured</p>
+            <div className="p-3 rounded-xl text-xs" style={{ background: "rgba(34,224,122,0.05)", border: "1px solid rgba(34,224,122,0.15)" }}>
+              <p className="text-[#22E07A] font-semibold mb-1">Dev mode — no email server configured</p>
               <p className="text-slate-400">Click below to simulate opening the reset link from your inbox.</p>
-              <button type="button" onClick={() => setStep("reset")} className="text-[#FF8A3D] underline mt-2 font-medium">
+              <button type="button" onClick={() => setStep("reset")} className="text-[#22E07A] underline mt-2 font-medium">
                 Continue to reset password →
               </button>
             </div>

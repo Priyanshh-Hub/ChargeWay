@@ -6,41 +6,10 @@ import { api, serverImg } from '../../api/api';
 import { GlassCard, Alert, Btn } from '../ui/index';
 import Icon from '../ui/Icon';
 import BookingModal from './BookingModal';
+import { StarRating, ReviewCard, navigateToStation } from './ReviewParts';
 
-// Shown once, right after a successful booking, alongside the station
-// name and slot — a bit of personality on a screen that's otherwise just
-// a confirmation. Late arrivals get a real per-minute fee (see
-// routes/bookings.js verify-checkin), so this is a nudge with a purpose,
-// not just a joke for its own sake.
-const PUNCTUALITY_QUOTES = [
-  "Chargers wait for no one — mostly because they're bolted to the ground.",
-  "Fashionably late works for parties. Your charger just charges you extra.",
-  "Be on time — the charger has no concept of \"Indian Standard Time.\"",
-  "Arrive late and the only thing charging faster than your car is your bill.",
-  "The charger won't ghost you, but it will start counting.",
-  "Punctuality: the one EV habit that actually saves you money.",
-];
-const pickQuote = () => PUNCTUALITY_QUOTES[Math.floor(Math.random() * PUNCTUALITY_QUOTES.length)];
-
-const StarRating = ({ value, onChange, readonly = false }) => (
-  <div className="flex gap-1">
-    {[1, 2, 3, 4, 5].map(star => (
-      <button key={star} onClick={() => !readonly && onChange && onChange(star)}
-        className={`text-2xl transition-transform ${readonly ? "cursor-default" : "hover:scale-110 cursor-pointer"}`}
-        style={{ color: star <= value ? "#fbbf24" : "rgba(255,255,255,0.15)" }}>★</button>
-    ))}
-  </div>
-);
-
-// Opens Google Maps turn-by-turn navigation
-const navigateToStation = (station) => {
-  if (station.lat && station.lng) {
-    window.open(`https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lng}&travelmode=driving`, '_blank');
-  } else if (station.address) {
-    window.open(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(station.address)}&travelmode=driving`, '_blank');
-  }
-};
-
+import { modelOf, customerLabelFor } from '../../config/businessModels';
+import { bookingChargerLabel, portLabel, groupUnits, countAvailable, countUnits } from '../../utils/chargers';
 // Photo gallery — a large hero image with a thumbnail strip for the rest.
 const StationGallery = ({ images, name }) => {
   const [active, setActive] = useState(0);
@@ -54,7 +23,7 @@ const StationGallery = ({ images, name }) => {
           {images.map((img, i) => (
             <button key={i} onClick={() => setActive(i)}
               className="w-16 h-16 rounded-xl overflow-hidden flex-shrink-0 border-2 transition-all"
-              style={{ borderColor: i === active ? "#FF8A3D" : "transparent", opacity: i === active ? 1 : 0.6 }}>
+              style={{ borderColor: i === active ? "#22E07A" : "transparent", opacity: i === active ? 1 : 0.6 }}>
               <img src={serverImg(img)} alt="" className="w-full h-full object-cover" />
             </button>
           ))}
@@ -78,7 +47,7 @@ const PopularTimes = ({ data }) => {
         {data.buckets.map(b => (
           <div key={b.label} className="flex-1 flex flex-col items-center justify-end gap-1.5 group">
             <div className="w-full rounded-t-md transition-all"
-              style={{ height: `${Math.max(4, b.pct)}%`, background: b.pct > 60 ? "#FF8A3D" : "rgba(255,138,61,0.35)" }}
+              style={{ height: `${Math.max(4, b.pct)}%`, background: b.pct > 60 ? "#22E07A" : "rgba(34,224,122,0.35)" }}
               title={`${b.label}: ${b.count} sessions`} />
           </div>
         ))}
@@ -92,75 +61,6 @@ const PopularTimes = ({ data }) => {
   );
 };
 
-// A single review, plus the station's reply if there is one, plus a reply
-// form for the station's own manager (or an admin) to respond.
-const ReviewCard = ({ review, station, user, onReplied }) => {
-  const [replying, setReplying] = useState(false);
-  const [replyText, setReplyText] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const canReply =
-    user && (user.role === "Admin" ||
-      (user.role === "Station Manager" && String(station.managerId?._id || station.managerId) === String(user._id)));
-
-  const submitReply = async () => {
-    if (!replyText.trim()) return;
-    setSaving(true); setError("");
-    const res = await api.put(`/reviews/${review._id}/reply`, { text: replyText.trim() });
-    if (res.ok) { onReplied(res.data.review); setReplying(false); setReplyText(""); }
-    else setError(res.error || "Couldn't post reply");
-    setSaving(false);
-  };
-
-  return (
-    <div className="p-4 rounded-xl border border-white/10" style={{ background: "rgba(255,255,255,0.02)" }}>
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-black"
-            style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)" }}>
-            {(review.userId?.name || "U")[0]}
-          </div>
-          <div>
-            <p className="text-white font-semibold text-sm">{review.userId?.name || "User"}</p>
-            <p className="text-slate-500 text-xs">{new Date(review.createdAt).toLocaleDateString()}</p>
-          </div>
-        </div>
-        <StarRating value={review.rating} readonly />
-      </div>
-      {review.comment && <p className="text-slate-300 text-sm ml-10 mb-2">{review.comment}</p>}
-
-      {review.ownerReply?.text && (
-        <div className="ml-10 mt-2 p-3 rounded-lg border-l-2" style={{ background: "rgba(255,138,61,0.05)", borderColor: "#FF8A3D" }}>
-          <p className="text-[#FF8A3D] text-xs font-bold mb-1">Response from {station.name}</p>
-          <p className="text-slate-300 text-sm">{review.ownerReply.text}</p>
-        </div>
-      )}
-
-      {canReply && !review.ownerReply?.text && (
-        <div className="ml-10 mt-2">
-          {!replying ? (
-            <button onClick={() => setReplying(true)} className="text-xs font-semibold text-[#FF8A3D] hover:text-[#FFAB70]">
-              Reply as station owner
-            </button>
-          ) : (
-            <div className="space-y-2">
-              {error && <p className="text-red-400 text-xs">{error}</p>}
-              <textarea value={replyText} onChange={e => setReplyText(e.target.value)} rows={2} maxLength={500}
-                placeholder="Write a public reply..."
-                className="w-full rounded-lg px-3 py-2 text-white text-sm outline-none border resize-none"
-                style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
-              <div className="flex gap-2">
-                <Btn onClick={submitReply} loading={saving} disabled={!replyText.trim()} className="text-xs py-1.5 px-3">Post Reply</Btn>
-                <Btn variant="ghost" onClick={() => { setReplying(false); setReplyText(""); }} className="text-xs py-1.5 px-3">Cancel</Btn>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
 
 const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBooking }) => {
   const navigate = useNavigate();
@@ -212,6 +112,10 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
     setReviewSuccess("");
     setHasCompletedVisit(false);
     setPopularTimes(null);
+    // The route can re-render this component once with no :stationId while it
+    // is navigating away (e.g. to /dashboard after booking). Never fire API
+    // calls with `undefined` in the URL.
+    if (!stationId) return;
     setLoading(true);
 
     (async () => {
@@ -233,6 +137,73 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
       setLoading(false);
     })();
   }, [stationId]);
+
+  // Fault reporting — feeds this station's Reliability Score.
+  const [faultOpen, setFaultOpen] = useState(false);
+  const [faultCategory, setFaultCategory] = useState("Not charging");
+  const [faultChargerId, setFaultChargerId] = useState("");
+  const [faultDesc, setFaultDesc] = useState("");
+  const [faultSending, setFaultSending] = useState(false);
+  const [faultMsg, setFaultMsg] = useState("");
+
+  // Waitlist — see models/Waitlist.js for why this is notification-based
+  // rather than an exclusive hold.
+  const [waitlistStatus, setWaitlistStatus] = useState(null); // { _id, position } | null
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
+
+  useEffect(() => {
+    // This effect runs on the very first render too, before `station`
+    // has loaded from the API (it's null/undefined until then) — the
+    // dependency array below evaluates on every render regardless of
+    // this guard, so it must never dereference station directly there.
+    // Missing this guard was crashing the ENTIRE station page on every
+    // single visit, not just the booking step.
+    if (!station || user?.role !== "User") return;
+    api.get("/waitlist/mine").then(res => {
+      if (res.ok) {
+        const mine = res.data.entries.find(e => (e.stationId?._id || e.stationId) === station._id);
+        setWaitlistStatus(mine || null);
+      }
+    });
+  }, [station?._id, user?.role]);
+
+  const joinWaitlist = async () => {
+    setWaitlistBusy(true);
+    const res = await api.post("/waitlist", { stationId: station._id });
+    if (res.ok) {
+      setWaitlistStatus({ _id: res.data.entry._id, position: res.data.position });
+      toast.success(res.data.message || "Joined the waitlist.");
+    } else {
+      toast.error(res.error || "Couldn't join the waitlist.");
+    }
+    setWaitlistBusy(false);
+  };
+
+  const leaveWaitlist = async () => {
+    setWaitlistBusy(true);
+    const res = await api.delete(`/waitlist/${waitlistStatus._id}`);
+    if (res.ok) { setWaitlistStatus(null); toast.success("Left the waitlist."); }
+    else toast.error(res.error || "Couldn't leave the waitlist.");
+    setWaitlistBusy(false);
+  };
+
+  const submitFault = async () => {
+    setFaultSending(true); setFaultMsg("");
+    const res = await api.post("/faults", {
+      stationId: station._id,
+      chargerId: faultChargerId ? Number(faultChargerId) : null,
+      category: faultCategory,
+      description: faultDesc.trim(),
+    });
+    if (res.ok) {
+      toast.success("Reported — thanks for flagging it.");
+      setFaultOpen(false);
+      setFaultDesc(""); setFaultChargerId(""); setFaultCategory("Not charging");
+    } else {
+      setFaultMsg(res.error || "Couldn't submit the report. Please try again.");
+    }
+    setFaultSending(false);
+  };
 
   const submitReview = async () => {
     if (!myRating) return;
@@ -264,14 +235,15 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
   const isOffline = station.status === "Offline";
   const statusCfg = {
     Available:   { bg: "rgba(16,185,129,0.1)",  border: "rgba(16,185,129,0.5)",  text: "#10b981" },
-    Charging:    { bg: "rgba(59,130,246,0.1)",   border: "rgba(59,130,246,0.4)",  text: "#7C6AE8" },
+    Reserved:    { bg: "rgba(34,224,122,0.1)",   border: "rgba(34,224,122,0.45)", text: "#22E07A" },
+    Charging:    { bg: "rgba(59,130,246,0.1)",   border: "rgba(59,130,246,0.4)",  text: "#2DD4BF" },
     Maintenance: { bg: "rgba(245,158,11,0.1)",   border: "rgba(245,158,11,0.4)",  text: "#fbbf24" },
   };
-  const avail = station.chargers?.filter(c => c.status === "Available").length || 0;
+  const avail = countAvailable(station.chargers);
 
   return (
     <div className="space-y-6">
-      <button onClick={onBack} className="text-[#FF8A3D] text-sm hover:text-[#FFAB70]">← Back to Stations</button>
+      <button onClick={onBack} className="text-[#22E07A] text-sm hover:text-[#7CF2AE]">← Back to Stations</button>
 
       {/* Station Header */}
       <div className="flex items-start justify-between flex-wrap gap-4">
@@ -282,15 +254,12 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
               {isOffline ? "🔴 Offline" : "🟢 Online"}
             </span>
             <span className="text-xs px-2.5 py-1 rounded-full font-semibold"
-              style={{
-                color: station.networkType === "Partner" ? "#a78bfa" : "#FF8A3D",
-                background: station.networkType === "Partner" ? "rgba(167,139,250,0.15)" : "rgba(255,138,61,0.15)",
-              }}
-              title={station.networkType === "Partner" ? "Independently owned & operated — listed on ChargeWay" : "Owned and operated by ChargeWay"}>
-              {station.networkType === "Partner" ? "🤝 Partner station" : "⚡ ChargeWay network"}
+              style={{ color: modelOf(station).color, background: `${modelOf(station).color}26` }}
+              title={`Operated by ${modelOf(station).relationship.operator}`}>
+              {customerLabelFor(station)}
             </span>
           </div>
-          <p className="text-slate-400 text-sm mt-1">{station.address} · {avail} chargers available</p>
+          <p className="text-slate-400 text-sm mt-1">{station.address} · {avail} of {station.chargers?.length || 0} guns free · {countUnits(station.chargers)} charger{countUnits(station.chargers) === 1 ? "" : "s"}</p>
           {totalReviews > 0 && (
             <div className="flex items-center gap-2 mt-1">
               <span className="text-yellow-400 font-bold">★ {avgRating}</span>
@@ -299,12 +268,12 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
           )}
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          <p className="text-xl font-black text-[#FF8A3D]">₹{station.price_per_kwh}<span className="text-sm font-normal text-slate-400">/kWh</span></p>
+          <p className="text-xl font-black text-[#22E07A]">₹{station.price_per_kwh}<span className="text-sm font-normal text-slate-400">/kWh</span></p>
           {/* Navigate Button */}
           <button
             onClick={() => navigateToStation(station)}
             className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all"
-            style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)", color: "#fff", boxShadow: "0 0 16px rgba(91,71,224,0.35)", border: "none", cursor: "pointer" }}>
+            style={{ background: "linear-gradient(135deg,#12B5CB,#22E07A)", color: "#fff", boxShadow: "0 0 16px rgba(18,181,203,0.35)", border: "none", cursor: "pointer" }}>
             🗺️ Navigate
           </button>
         </div>
@@ -318,20 +287,20 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
 
       {/* Active Booking Banner — shows Navigate prominently */}
       {activeBooking && (activeBooking.stationId === stationId || activeBooking.stationId?._id === stationId) && (
-        <div className="p-5 rounded-2xl border border-[#FF8A3D]/30 flex items-center justify-between flex-wrap gap-4"
-          style={{ background: "linear-gradient(135deg,rgba(91,71,224,0.12),rgba(255,138,61,0.08))" }}>
+        <div className="p-5 rounded-2xl border border-[#22E07A]/30 flex items-center justify-between flex-wrap gap-4"
+          style={{ background: "linear-gradient(135deg,rgba(18,181,203,0.12),rgba(34,224,122,0.08))" }}>
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl"
-              style={{ background: "rgba(255,138,61,0.15)", border: "1px solid rgba(255,138,61,0.3)" }}>⚡</div>
+              style={{ background: "rgba(34,224,122,0.15)", border: "1px solid rgba(34,224,122,0.3)" }}>⚡</div>
             <div>
-              <p className="text-[#FF8A3D] font-bold">Active Booking at this Station!</p>
-              <p className="text-slate-400 text-sm">Charger #{activeBooking.chargerId} · {activeBooking.timeSlot}</p>
+              <p className="text-[#22E07A] font-bold">Active Booking at this Station!</p>
+              <p className="text-slate-400 text-sm">{bookingChargerLabel(activeBooking)} · {activeBooking.timeSlot}</p>
             </div>
           </div>
           <button
             onClick={() => navigateToStation(station)}
             className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold"
-            style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)", color: "#fff", boxShadow: "0 0 20px rgba(91,71,224,0.4)", border: "none", cursor: "pointer" }}>
+            style={{ background: "linear-gradient(135deg,#12B5CB,#22E07A)", color: "#fff", boxShadow: "0 0 20px rgba(18,181,203,0.4)", border: "none", cursor: "pointer" }}>
             🗺️ Get Directions
           </button>
         </div>
@@ -355,7 +324,7 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
             <div className="flex flex-wrap gap-2">
               {station.facilities.map(f => (
                 <span key={f} className="px-3 py-1 rounded-full text-xs font-semibold"
-                  style={{ background: "rgba(255,138,61,0.08)", border: "1px solid rgba(255,138,61,0.2)", color: "#FF8A3D" }}>
+                  style={{ background: "rgba(34,224,122,0.08)", border: "1px solid rgba(34,224,122,0.2)", color: "#22E07A" }}>
                   {f}
                 </span>
               ))}
@@ -372,7 +341,7 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
             <p className="text-sm font-semibold text-slate-300">📍 Station Location</p>
             <button onClick={() => navigateToStation(station)}
               className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg transition-all"
-              style={{ background: "rgba(255,138,61,0.1)", border: "1px solid rgba(255,138,61,0.3)", color: "#FF8A3D", cursor: "pointer" }}>
+              style={{ background: "rgba(34,224,122,0.1)", border: "1px solid rgba(34,224,122,0.3)", color: "#22E07A", cursor: "pointer" }}>
               🗺️ Open in Google Maps
             </button>
           </div>
@@ -399,28 +368,116 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
             ))}
           </div>
         </div>
+        {/* One card per PHYSICAL charger; each gun on it is booked separately. */}
         <div className="flex flex-wrap gap-4 justify-center">
-          {station.chargers?.map(charger => {
-            const cfg     = statusCfg[charger.status] || statusCfg.Maintenance;
-            const canBook = charger.status === "Available" && !activeBooking && !isOffline;
-            return (
-              <motion.div key={charger.id} whileHover={canBook ? { scale: 1.06 } : {}}
-                onClick={() => canBook && setSelectedCharger(charger)}
-                className="w-28 h-40 rounded-2xl flex flex-col items-center justify-center gap-2"
-                style={{ background: isOffline ? "rgba(255,255,255,0.02)" : cfg.bg, border: `2px solid ${isOffline ? "rgba(255,255,255,0.06)" : cfg.border}`, cursor: canBook ? "pointer" : "not-allowed", opacity: isOffline ? 0.5 : 1, boxShadow: charger.status === "Available" && !isOffline ? `0 0 18px ${cfg.border}` : "none" }}>
-                <Icon name="bolt" className="w-6 h-6" style={{ color: isOffline ? "#475569" : cfg.text }} />
-                <p className="font-black text-white text-xl">#{charger.id}</p>
-                <p className="text-xs font-semibold" style={{ color: isOffline ? "#475569" : cfg.text }}>{isOffline ? "Offline" : charger.status}</p>
-                <p className="text-xs text-slate-400">{charger.power}kW</p>
-                <p className="text-xs text-slate-500 text-center px-1">{charger.type}</p>
-              </motion.div>
-            );
-          })}
+          {groupUnits(station.chargers).map(unit => (
+            <div key={unit.unit} className="rounded-2xl p-3 border border-white/10" style={{ background: "rgba(255,255,255,0.03)", minWidth: unit.ports.length > 1 ? 232 : 116 }}>
+              <div className="text-center mb-2.5">
+                <p className="font-black text-white text-sm">Charger {unit.unit}</p>
+                <p className="text-[11px] text-slate-400">{unit.power}kW · {unit.type}{unit.connectorType ? ` · ${unit.connectorType}` : ""}</p>
+              </div>
+              <div className="flex gap-2.5 justify-center">
+                {unit.ports.map(charger => {
+                  const cfg     = statusCfg[charger.status] || statusCfg.Maintenance;
+                  const canBook = charger.status === "Available" && !activeBooking && !isOffline;
+                  // Which gun frees up, and roughly when — from this station's own
+                  // real average session length (estimated, basis shown on hover).
+                  const forecast = station.chargerForecasts?.find(f => f.chargerId === charger.id);
+                  const gunName = charger.unit != null && charger.gunsInUnit > 1 ? `Gun ${charger.gun}` : "Gun";
+                  return (
+                    <motion.button type="button" key={charger.id} whileHover={canBook ? { scale: 1.05 } : {}}
+                      disabled={!canBook} onClick={() => canBook && setSelectedCharger(charger)}
+                      aria-label={`${portLabel(charger)}, ${isOffline ? "offline" : charger.status}${canBook ? ", tap to book" : ""}`}
+                      className="w-24 h-32 rounded-xl flex flex-col items-center justify-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22E07A]"
+                      style={{ background: isOffline ? "rgba(255,255,255,0.02)" : cfg.bg, border: `2px solid ${isOffline ? "rgba(255,255,255,0.06)" : cfg.border}`, cursor: canBook ? "pointer" : "not-allowed", opacity: isOffline ? 0.5 : 1 }}>
+                      <Icon name="bolt" className="w-5 h-5" style={{ color: isOffline ? "#475569" : cfg.text }} />
+                      <p className="font-black text-white text-base">{gunName}</p>
+                      <p className="text-xs font-semibold" style={{ color: isOffline ? "#475569" : cfg.text }}>{isOffline ? "Offline" : charger.status}</p>
+                      {charger.status === "Charging" && forecast?.freeInMinutes != null && (
+                        <p className="text-[10px] text-amber-400 text-center px-1" title={`Estimated from ${forecast.basis || "typical session length"}`}>~{forecast.freeInMinutes}m free (est.)</p>
+                      )}
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </GlassCard>
 
+      {/* Waitlist — only meaningful when every charger is genuinely
+          occupied. Notifies you the moment one opens up; doesn't hold it
+          for you exclusively, so it's still first-come-first-served once
+          you get that notification. See models/Waitlist.js. */}
+      {user?.role === "User" && !isOffline && station.chargers?.length > 0 &&
+       station.chargers.every(c => c.status !== "Available") && (
+        <GlassCard className="p-6 flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h3 className="font-bold text-white text-sm">⏳ Every charger's occupied right now</h3>
+            <p className="text-slate-400 text-xs mt-1">
+              {waitlistStatus ? `You're on the waitlist — position #${waitlistStatus.position || "—"}.` : "Join the waitlist and we'll notify you the instant one opens up."}
+            </p>
+          </div>
+          {waitlistStatus ? (
+            <Btn variant="outline" onClick={leaveWaitlist} loading={waitlistBusy} className="text-sm">Leave Waitlist</Btn>
+          ) : (
+            <Btn onClick={joinWaitlist} loading={waitlistBusy} className="text-sm">Join Waitlist</Btn>
+          )}
+        </GlassCard>
+      )}
+
       {activeBooking && !isOffline && !(activeBooking.stationId === stationId || activeBooking.stationId?._id === stationId) && (
         <Alert type="info" message="You already have an active booking at another station. Cancel it to book here." />
+      )}
+
+      {/* Report a problem — the human signal that feeds this station's
+          Reliability Score alongside automatic session-success data. */}
+      {user?.role === "User" && (
+        <GlassCard className="p-6">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <h3 className="font-bold text-white text-lg">🛠 Something wrong here?</h3>
+              <p className="text-slate-400 text-xs mt-1">
+                Reporting a problem alerts this station's manager and factors into its public reliability score.
+              </p>
+            </div>
+            <Btn variant="outline" onClick={() => { setFaultOpen(o => !o); setFaultMsg(""); }} className="text-sm">
+              {faultOpen ? "Cancel" : "Report a Problem"}
+            </Btn>
+          </div>
+
+          {faultOpen && (
+            <div className="mt-5 pt-5 border-t border-white/10 space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">What's the issue?</label>
+                <select value={faultCategory} onChange={e => setFaultCategory(e.target.value)}
+                  className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
+                  style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+                  {["Not charging", "Damaged connector", "Wrong status shown", "Payment issue", "Other"].map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Which charger? (optional)</label>
+                <select value={faultChargerId} onChange={e => setFaultChargerId(e.target.value)}
+                  className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border"
+                  style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+                  <option value="">Whole station / not sure</option>
+                  {station.chargers?.map(c => (
+                    <option key={c.id} value={c.id}>#{c.id} · {c.type} · {c.power}kW</option>
+                  ))}
+                </select>
+              </div>
+              <textarea rows={3} value={faultDesc} onChange={e => setFaultDesc(e.target.value)}
+                placeholder="Anything else the manager should know?"
+                className="w-full rounded-xl px-4 py-2.5 text-white text-sm outline-none border resize-none"
+                style={{ background: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.1)" }} />
+              {faultMsg && <p className="text-xs" style={{ color: faultMsg.startsWith("✓") ? "#4ade80" : "#f87171" }}>{faultMsg}</p>}
+              <Btn onClick={submitFault} loading={faultSending} className="w-full sm:w-auto px-6">Submit Report</Btn>
+            </div>
+          )}
+        </GlassCard>
       )}
 
       {/* Reviews Section */}
@@ -438,7 +495,7 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
           </div>
 
           {hasCompletedVisit ? (
-            <div className="p-5 rounded-2xl border border-white/10 mb-6" style={{ background: "rgba(255,138,61,0.03)" }}>
+            <div className="p-5 rounded-2xl border border-white/10 mb-6" style={{ background: "rgba(34,224,122,0.03)" }}>
               <p className="text-sm font-semibold text-slate-300 mb-3">
                 {myReview ? "✏️ Update Your Review" : "✍️ Write a Review"}
               </p>
@@ -484,18 +541,19 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
         {selectedCharger && (
           <BookingModal station={station} charger={selectedCharger} car={user?.car} user={user}
             onClose={() => setSelectedCharger(null)}
-            onConfirmBooking={async (b) => { await onConfirmBooking(b); setSelectedCharger(null); }}
-            onDone={() => {
+            onConfirmBooking={onConfirmBooking}
+            onDone={(confirmedBooking, paymentIssue) => {
               setSelectedCharger(null);
-              toast.success(
-                (t) => (
+              if (paymentIssue) {
+                toast((t) => (
                   <div>
-                    <p className="font-semibold">You're booked at {station.name}! 🔌</p>
-                    <p className="text-xs mt-1 opacity-90">Be on time — {pickQuote()}</p>
+                    <p className="font-semibold">Slot held at {station.name} ⏳</p>
+                    <p className="text-xs mt-1 opacity-90">Complete payment from My Bookings within 15 minutes, or it releases automatically.</p>
                   </div>
-                ),
-                { duration: 6000 }
-              );
+                ), { duration: 7000, icon: "⚠️" });
+              }
+              // Confirmed bookings: the PIN + quote banner is queued by BookingModal
+              // and shown on the Dashboard for 30 seconds.
               navigate("/dashboard");
             }} />
         )}

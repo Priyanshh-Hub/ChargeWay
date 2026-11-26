@@ -5,6 +5,7 @@ import { api } from '../../api/api';
 import { GlassCard, Btn, Spinner } from '../ui/index';
 import Icon from '../ui/Icon';
 
+import { bookingChargerLabel } from '../../utils/chargers';
 // FAQs are scoped per role — a rider, a station manager, and an admin are
 // doing fundamentally different things in this app, so one shared FAQ list
 // meant two-thirds of it was always irrelevant to whoever was reading it.
@@ -67,8 +68,8 @@ async function tryLiveIntent(message) {
     if (!res.ok) return null;
     const active = res.data.bookings.find(b => b.status === "Upcoming");
     if (!active) return "You don't have an active booking right now. Head to Find Stations to book a charger.";
-    if (active.chargingStartedAt) return `You're currently charging at ${active.stationName}, charger #${active.chargerId}. Check Live Session for live numbers.`;
-    return `You have a reserved slot at ${active.stationName} (charger #${active.chargerId}, ${active.timeSlot}) — not checked in yet. Your PIN is ${active.checkInOtp}.`;
+    if (active.chargingStartedAt) return `You're currently charging at ${active.stationName}, ${bookingChargerLabel(active)}. Check Live Session for live numbers.`;
+    return `You have a reserved slot at ${active.stationName} (${bookingChargerLabel(active)}, ${active.timeSlot}) — not checked in yet. Your PIN is ${active.checkInOtp}.`;
   }
   return null;
 }
@@ -110,7 +111,7 @@ const SupportChatbot = ({ role, faqs }) => {
   return (
     <GlassCard className="p-0 overflow-hidden">
       <div className="flex items-center gap-2.5 px-5 py-4 border-b border-white/5">
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)" }}>
+        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: "linear-gradient(135deg,#12B5CB,#22E07A)" }}>
           <Icon name="mail" className="w-4 h-4 text-white" />
         </div>
         <p className="font-bold text-white text-sm">Quick Answers</p>
@@ -120,7 +121,7 @@ const SupportChatbot = ({ role, faqs }) => {
           <div key={i} className={`flex ${m.from === "user" ? "justify-end" : "justify-start"}`}>
             <div className="max-w-[85%] px-3.5 py-2 rounded-2xl text-sm"
               style={m.from === "user"
-                ? { background: "linear-gradient(135deg,#5B47E0,#FF8A3D)", color: "#fff" }
+                ? { background: "linear-gradient(135deg,#12B5CB,#22E07A)", color: "#fff" }
                 : { background: "rgba(255,255,255,0.05)", color: "#e2e8f0" }}>
               {m.text}
             </div>
@@ -226,9 +227,9 @@ const SupportPage = ({ user }) => {
                 <button key={f} onClick={() => setTicketFilter(f)}
                   className="px-3 py-1 rounded-lg text-xs font-semibold border transition-all"
                   style={{
-                    background:  ticketFilter === f ? "rgba(255,138,61,0.15)" : "rgba(255,255,255,0.03)",
-                    borderColor: ticketFilter === f ? "rgba(255,138,61,0.4)" : "rgba(255,255,255,0.08)",
-                    color:       ticketFilter === f ? "#FF8A3D" : "#94a3b8",
+                    background:  ticketFilter === f ? "rgba(34,224,122,0.15)" : "rgba(255,255,255,0.03)",
+                    borderColor: ticketFilter === f ? "rgba(34,224,122,0.4)" : "rgba(255,255,255,0.08)",
+                    color:       ticketFilter === f ? "#22E07A" : "#94a3b8",
                   }}>
                   {f === "open" ? "Open" : f === "closed" ? "Resolved" : "All"}
                 </button>
@@ -250,7 +251,7 @@ const SupportPage = ({ user }) => {
                     <button onClick={() => resolveTicket(t._id, t.status === "open" ? "closed" : "open")}
                       disabled={resolving === t._id}
                       className="text-xs font-semibold px-2.5 py-1 rounded-full flex-shrink-0"
-                      style={{ color: t.status === "open" ? "#FF8A3D" : "#10b981", background: t.status === "open" ? "rgba(255,138,61,0.1)" : "rgba(16,185,129,0.1)" }}>
+                      style={{ color: t.status === "open" ? "#22E07A" : "#10b981", background: t.status === "open" ? "rgba(34,224,122,0.1)" : "rgba(16,185,129,0.1)" }}>
                       {resolving === t._id ? "..." : t.status === "open" ? "Mark Resolved" : "Reopen"}
                     </button>
                   </div>
@@ -267,8 +268,8 @@ const SupportPage = ({ user }) => {
       {/* ── Contact form ── */}
       <GlassCard className="p-6">
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(255,138,61,0.1)" }}>
-            <Icon name="mail" className="w-5 h-5 text-[#FF8A3D]" />
+          <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(34,224,122,0.1)" }}>
+            <Icon name="mail" className="w-5 h-5 text-[#22E07A]" />
           </div>
           <div>
             <p className="font-bold text-white">Contact us</p>
@@ -305,7 +306,7 @@ const SupportPage = ({ user }) => {
                   <p className="text-xs text-slate-500">{new Date(t.createdAt).toLocaleDateString()}</p>
                 </div>
                 <span className="text-xs font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
-                  style={{ color: t.status === "open" ? "#FF8A3D" : "#10b981", background: t.status === "open" ? "rgba(255,138,61,0.1)" : "rgba(16,185,129,0.1)" }}>
+                  style={{ color: t.status === "open" ? "#22E07A" : "#10b981", background: t.status === "open" ? "rgba(34,224,122,0.1)" : "rgba(16,185,129,0.1)" }}>
                   {t.status === "open" ? "Open" : "Resolved"}
                 </span>
               </div>
@@ -324,7 +325,7 @@ const SupportPage = ({ user }) => {
         <div className="relative mb-3">
           <Icon name="search" className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input value={faqSearch} onChange={e => setFaqSearch(e.target.value)} placeholder="Search FAQs..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#FF8A3D]/50" />
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm bg-white/5 border border-white/10 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#22E07A]/50" />
         </div>
         <GlassCard className="p-2">
           {filteredFaqs.length === 0 ? (

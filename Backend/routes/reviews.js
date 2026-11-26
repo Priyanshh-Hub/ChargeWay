@@ -7,10 +7,13 @@ const { createNotification } = require("../utils/notify");
 const { reviewLimiter } = require("../middleware/rateLimiter");
 
 const router = express.Router();
+const mongoose = require("mongoose");
+const validId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // GET /api/reviews/:stationId — get all reviews for a station
 router.get("/:stationId", async (req, res) => {
   try {
+    if (!validId(req.params.stationId)) return res.status(400).json({ error: "Invalid station id." });
     const reviews = await Review.find({ stationId: req.params.stationId })
       .populate("userId", "name")
       .sort({ createdAt: -1 });
@@ -28,13 +31,14 @@ router.get("/:stationId", async (req, res) => {
 // POST /api/reviews/:stationId — submit a review (must have completed booking)
 router.post("/:stationId", verifyToken, reviewLimiter, async (req, res) => {
   try {
+    if (!validId(req.params.stationId)) return res.status(400).json({ error: "Invalid station id." });
     const { rating, comment } = req.body;
 
     const numRating = Number(rating);
     if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
       return res.status(400).json({ error: "Rating must be a whole number between 1 and 5." });
     }
-    const cleanComment = typeof comment === "string" ? comment.trim().slice(0, 1000) : "";
+    const cleanComment = typeof comment === "string" ? comment.trim().slice(0, 500) : "";
 
     // Must have a completed booking at this station
     const hasBooking = await Booking.findOne({
@@ -50,7 +54,7 @@ router.post("/:stationId", verifyToken, reviewLimiter, async (req, res) => {
     const review = await Review.findOneAndUpdate(
       { userId: req.user.id, stationId: req.params.stationId },
       { rating: numRating, comment: cleanComment },
-      { new: true, upsert: true }
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
     ).populate("userId", "name");
 
     res.status(201).json({ review });
@@ -62,6 +66,7 @@ router.post("/:stationId", verifyToken, reviewLimiter, async (req, res) => {
 // PUT /api/reviews/:reviewId/reply — Station Manager (of that station) or Admin responds
 router.put("/:reviewId/reply", verifyToken, requireRole("Station Manager", "Admin"), async (req, res) => {
   try {
+    if (!validId(req.params.reviewId)) return res.status(400).json({ error: "Invalid review id." });
     const text = typeof req.body.text === "string" ? req.body.text.trim().slice(0, 500) : "";
     if (!text) return res.status(400).json({ error: "Reply text is required." });
 
@@ -75,6 +80,7 @@ router.put("/:reviewId/reply", verifyToken, requireRole("Station Manager", "Admi
       }
     }
 
+    // populate the reviewer's name so the UI keeps showing it after a reply
     review.ownerReply = { text, repliedBy: req.user.id, repliedAt: new Date() };
     await review.save();
 
@@ -82,6 +88,7 @@ router.put("/:reviewId/reply", verifyToken, requireRole("Station Manager", "Admi
     await createNotification(review.userId, "review_reply",
       `${station?.name || "A station"} replied to your review.`);
 
+    await review.populate("userId", "name");
     res.json({ review });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -91,6 +98,7 @@ router.put("/:reviewId/reply", verifyToken, requireRole("Station Manager", "Admi
 // DELETE /api/reviews/:stationId — delete own review
 router.delete("/:stationId", verifyToken, async (req, res) => {
   try {
+    if (!validId(req.params.stationId)) return res.status(400).json({ error: "Invalid station id." });
     await Review.findOneAndDelete({ userId: req.user.id, stationId: req.params.stationId });
     res.json({ message: "Review deleted" });
   } catch (err) {

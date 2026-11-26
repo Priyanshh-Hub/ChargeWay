@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Icon from '../ui/Icon';
 import Logo from '../ui/Logo';
+import Popover from '../ui/Popover';
 import { api } from '../../api/api';
 
 const NAV = {
@@ -16,13 +17,20 @@ const NAV = {
   ],
   "Station Manager": [
     { id: "main",      label: "Dashboard", icon: "bolt"      },
+    { id: "fleetOptimizer", label: "Fleet Optimizer", icon: "car" },
     { id: "analytics", label: "Analytics", icon: "analytics" },
+    { id: "plans",     label: "Plans",     icon: "wallet"    },
   ],
   Admin: [
     { id: "main",              label: "Overview",  icon: "bolt"      },
     { id: "analytics",         label: "Analytics", icon: "analytics" },
     { id: "adminStations",     label: "Stations",  icon: "stations"  },
     { id: "adminUsers",        label: "Users",     icon: "users"     },
+    { id: "franchiseLeads",    label: "Partner Enquiries", icon: "mail" },
+    { id: "agreements",        label: "Agreements",  icon: "invoices" },
+    { id: "settlements",       label: "Settlements", icon: "wallet"  },
+    { id: "fleetPlans",        label: "Plans", icon: "car"     },
+    { id: "auditLog",          label: "Audit Log", icon: "invoices"  },
     { id: "platformSettings",  label: "Pricing",   icon: "wallet"    },
   ],
 };
@@ -82,16 +90,8 @@ const AppSidebar = ({ user, onLogout, activeView, setActiveView, children }) => 
     refund_issued: "wallet", review_reply: "star", support_reply: "mail", station_status: "stations",
   };
 
-  const items = NAV[user?.role] || [];
-
-  useEffect(() => {
-    const onClick = (e) => {
-      if (profileRef.current && !profileRef.current.contains(e.target)) setProfileOpen(false);
-      if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false);
-    };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, []);
+  // An appointed manager (runs stations they don't own) has no money screens. Owners and Admin keep everything.
+  const items = (NAV[user?.role] || []).filter(i => !(i.id === "analytics" && user?.role === "Station Manager" && user?.ownsStations === false && user?.managesStations));
 
   const go = (id) => { setActiveView(id); setMobileOpen(false); };
 
@@ -100,17 +100,17 @@ const AppSidebar = ({ user, onLogout, activeView, setActiveView, children }) => 
     return (
       <button onClick={() => go(item.id)}
         className={`relative flex items-center gap-3 pl-4 pr-3.5 py-2.5 rounded-xl text-sm font-medium w-full transition-all overflow-hidden ${active ? "text-white" : "text-slate-400 hover:text-white hover:bg-white/5"}`}
-        style={active ? { background: "rgba(124,106,232,0.12)" } : {}}>
+        style={active ? { background: "rgba(45,212,191,0.12)" } : {}}>
         {active && (
           <>
             {/* Current flowing along the active item's left edge */}
             <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full"
-              style={{ background: "linear-gradient(180deg, #FF8A3D, #5B47E0)" }} />
-            <span className="absolute left-[1px] w-1.5 h-1.5 rounded-full bg-[#FF8A3D] cw-pulse-dot"
+              style={{ background: "linear-gradient(180deg, #22E07A, #12B5CB)" }} />
+            <span className="absolute left-[1px] w-1.5 h-1.5 rounded-full bg-[#22E07A] cw-pulse-dot"
               style={{ top: "50%", marginTop: "-3px" }} />
           </>
         )}
-        <Icon name={item.icon} className="w-4.5 h-4.5 flex-shrink-0" style={{ width: 18, height: 18, color: active ? "#FF8A3D" : undefined }} />
+        <Icon name={item.icon} className="w-4.5 h-4.5 flex-shrink-0" style={{ width: 18, height: 18, color: active ? "#22E07A" : undefined }} />
         <span>{item.label}</span>
       </button>
     );
@@ -141,7 +141,7 @@ const AppSidebar = ({ user, onLogout, activeView, setActiveView, children }) => 
     <div className="min-h-screen flex">
       {/* Desktop sidebar */}
       <aside className="hidden lg:block w-64 flex-shrink-0 fixed top-0 left-0 bottom-0 border-r border-white/5"
-        style={{ background: "rgba(5,13,26,0.95)", backdropFilter: "blur(20px)" }}>
+        style={{ background: "rgba(4,10,8,0.95)", backdropFilter: "blur(20px)" }}>
         <SidebarContent />
       </aside>
 
@@ -154,7 +154,7 @@ const AppSidebar = ({ user, onLogout, activeView, setActiveView, children }) => 
               className="fixed inset-0 z-40 lg:hidden" style={{ background: "rgba(0,0,0,0.6)" }} />
             <motion.aside initial={{ x: -280 }} animate={{ x: 0 }} exit={{ x: -280 }} transition={{ type: "tween", duration: 0.2 }}
               className="fixed top-0 left-0 bottom-0 w-64 z-50 lg:hidden border-r border-white/5"
-              style={{ background: "rgba(5,13,26,0.98)", backdropFilter: "blur(20px)" }}>
+              style={{ background: "rgba(4,10,8,0.98)", backdropFilter: "blur(20px)" }}>
               <SidebarContent />
             </motion.aside>
           </>
@@ -165,10 +165,10 @@ const AppSidebar = ({ user, onLogout, activeView, setActiveView, children }) => 
       <div className="flex-1 lg:pl-64 min-h-screen">
         {/* Top bar */}
         <header className="sticky top-0 z-30 border-b border-white/5"
-          style={{ background: "rgba(5,13,26,0.85)", backdropFilter: "blur(20px)" }}>
+          style={{ background: "rgba(4,10,8,0.85)", backdropFilter: "blur(20px)" }}>
           <div className="px-4 sm:px-6 py-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <button onClick={() => setMobileOpen(true)}
+              <button type="button" onClick={() => setMobileOpen(true)}
                 className="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-all"
                 aria-label="Open menu">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
@@ -179,77 +179,65 @@ const AppSidebar = ({ user, onLogout, activeView, setActiveView, children }) => 
             <div className="flex items-center gap-2">
               {/* Notification bell */}
               <div className="relative" ref={notifRef}>
-                <button onClick={() => setNotifOpen(o => !o)}
+                <button type="button" onClick={() => setNotifOpen(o => !o)}
                   className="relative w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-all"
-                  aria-label="Notifications">
+                  aria-label="Notifications" aria-haspopup="menu" aria-expanded={notifOpen}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
                   {unreadCount > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#FF8A3D] text-[9px] font-black text-black flex items-center justify-center cw-figure">
+                    <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#22E07A] text-[9px] font-black text-black flex items-center justify-center cw-figure">
                       {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                   )}
                 </button>
-                <AnimatePresence>
-                  {notifOpen && (
-                    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-                      className="absolute right-0 mt-2 w-80 rounded-2xl border border-white/10 overflow-hidden z-50"
-                      style={{ background: "rgba(15,25,45,0.98)", backdropFilter: "blur(20px)", boxShadow: "0 20px 40px rgba(0,0,0,0.4)" }}>
-                      <div className="px-4 py-3 border-b border-white/5 flex items-center justify-between">
-                        <p className="text-sm font-bold text-white">Notifications</p>
-                        {unreadCount > 0 && (
-                          <button onClick={markAllRead} className="text-xs text-[#FF8A3D] hover:text-[#FFAB70] font-medium">Mark all read</button>
-                        )}
-                      </div>
-                      <div className="max-h-80 overflow-y-auto">
-                        {notifications.length === 0 ? (
-                          <p className="text-slate-500 text-sm text-center py-8">You're all caught up.</p>
-                        ) : notifications.map(n => (
-                          <button key={n._id} onClick={() => markRead(n)}
-                            className="w-full text-left px-4 py-3 border-b border-white/5 last:border-0 hover:bg-white/5 transition-all flex items-start gap-2.5">
-                            {!n.read && <span className="w-1.5 h-1.5 rounded-full bg-[#FF8A3D] mt-1.5 flex-shrink-0" />}
-                            <div className={n.read ? "opacity-60" : ""}>
-                              <p className="text-sm text-white leading-snug">{n.message}</p>
-                              <p className="text-xs text-slate-500 mt-0.5">{timeAgo(n.createdAt)}</p>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <Popover open={notifOpen} onClose={() => setNotifOpen(false)} anchorRef={notifRef} width={340} label="Notifications">
+                  <div className="px-4 py-3 border-b border-white/5 flex items-center justify-between">
+                    <p className="text-sm font-bold text-white">Notifications</p>
+                    {unreadCount > 0 && (
+                      <button type="button" onClick={markAllRead} className="text-xs text-[#22E07A] hover:text-[#7CF2AE] font-medium">Mark all read</button>
+                    )}
+                  </div>
+                  <div>
+                    {notifications.length === 0 ? (
+                      <p className="text-slate-500 text-sm text-center py-8">You're all caught up.</p>
+                    ) : notifications.map(n => (
+                      <button type="button" key={n._id} onClick={() => markRead(n)} role="menuitem"
+                        className="w-full text-left px-4 py-3 border-b border-white/5 last:border-0 hover:bg-white/5 transition-all flex items-start gap-2.5">
+                        {!n.read && <span className="w-1.5 h-1.5 rounded-full bg-[#22E07A] mt-1.5 flex-shrink-0" />}
+                        <div className={n.read ? "opacity-60" : ""}>
+                          <p className="text-sm text-white leading-snug">{n.message}</p>
+                          <p className="text-xs text-slate-500 mt-0.5">{timeAgo(n.createdAt)}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </Popover>
               </div>
 
               {/* Profile menu */}
               <div className="relative" ref={profileRef}>
-                <button onClick={() => setProfileOpen(o => !o)}
+                <button type="button" onClick={() => setProfileOpen(o => !o)}
                   className="flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-lg hover:bg-white/5 transition-all">
                   <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-black text-white flex-shrink-0"
-                    style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)" }}>
+                    style={{ background: "linear-gradient(135deg,#12B5CB,#22E07A)" }}>
                     {(user?.name || "?").charAt(0).toUpperCase()}
                   </div>
                   <span className="hidden sm:block text-sm font-semibold text-white">{user?.name?.split(" ")[0]}</span>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-slate-500 hidden sm:block"><path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" /></svg>
                 </button>
-                <AnimatePresence>
-                  {profileOpen && (
-                    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-                      className="absolute right-0 mt-2 w-52 rounded-2xl border border-white/10 overflow-hidden z-50"
-                      style={{ background: "rgba(15,25,45,0.98)", backdropFilter: "blur(20px)", boxShadow: "0 20px 40px rgba(0,0,0,0.4)" }}>
-                      <div className="px-4 py-3 border-b border-white/5">
-                        <p className="text-sm font-bold text-white truncate">{user?.name}</p>
-                        <p className="text-xs text-[#FF8A3D]">{user?.role}</p>
-                      </div>
-                      <button onClick={() => { setProfileOpen(false); go("profile"); }}
-                        className="flex items-center gap-2.5 w-full px-4 py-2.5 text-sm text-slate-300 hover:bg-white/5 transition-all">
-                        <Icon name="user" className="w-4 h-4" /> My Profile
-                      </button>
-                      <button onClick={() => { setProfileOpen(false); onLogout(); }}
-                        className="flex items-center gap-2.5 w-full px-4 py-2.5 text-sm text-red-400 hover:bg-red-400/10 transition-all">
-                        <Icon name="logout" className="w-4 h-4" /> Logout
-                      </button>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <Popover open={profileOpen} onClose={() => setProfileOpen(false)} anchorRef={profileRef} width={220} label="Account menu">
+                  <div className="px-4 py-3 border-b border-white/5">
+                    <p className="text-sm font-bold text-white truncate">{user?.name}</p>
+                    <p className="text-xs text-[#22E07A]">{user?.role}</p>
+                  </div>
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); go("profile"); }}
+                    className="flex items-center gap-2.5 w-full px-4 py-2.5 text-sm text-slate-300 hover:bg-white/5 transition-all">
+                    <Icon name="user" className="w-4 h-4" /> My Profile
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); onLogout(); }}
+                    className="flex items-center gap-2.5 w-full px-4 py-2.5 text-sm text-red-400 hover:bg-red-400/10 transition-all">
+                    <Icon name="logout" className="w-4 h-4" /> Logout
+                  </button>
+                </Popover>
               </div>
             </div>
           </div>

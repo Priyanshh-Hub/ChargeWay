@@ -19,13 +19,15 @@ import promiseLogo from '../../../Logo.png';
 // this page picks them up automatically — no code changes needed.
 import founderPhoto   from '../../../Founder.jpg';
 import cofounderPhoto from '../../../CoFounder.jpg';
+import cofounder2Photo from '../../../CoFounder2.jpg';
 
 const VALUES = [
   { icon: "bolt",     title: "Move fast, stay honest",   desc: "We'd rather ship a working beta and tell you exactly what it is than fake a feature to look finished." },
   { icon: "shield",   title: "Correctness over novelty",  desc: "State machines, ledgers, and audit trails come before visual polish — a charging platform has to be right first." },
-  { icon: "users",    title: "Built with real operators", desc: "Every workflow — booking, faults, settlements — is shaped by conversations with the station managers who actually run this stuff." },
+  { icon: "users",    title: "Built with real operators", desc: "Booking, faults and settlements are designed around what a station manager actually has to do day to day: verify a PIN, fix a fault, see what they earned." },
   { icon: "battery",  title: "Sustainability by default", desc: "Every session rolls up into a footprint number on your dashboard, not a marketing footnote." },
 ];
+
 
 const TEAM = [
   {
@@ -33,16 +35,24 @@ const TEAM = [
     photoHint: "Founder.jpg",
     name: "Priyansh Patel",
     role: "Founder & CEO",
-    bio: "Designed and built ChargeWay end to end — product, backend architecture, and the booking/payment state machines. Came to EV charging after one too many trips to a \"working\" charger that wasn't, and decided the fix was a platform that's honest about what it does and doesn't know.",
+    bio: "The vision behind ChargeWay. Priyansh started with a simple frustration: why should finding a reliable EV charger still feel like guesswork? What began as an idea grew into a mission to build a smarter, more transparent charging experience. From shaping the product vision and designing the platform to architecting its backend, booking workflows, payment systems, and core technology, he has driven ChargeWay from concept to reality. His belief is simple: build technology people can trust, not just technology that looks impressive."
   },
   {
     photo: cofounderPhoto,
     photoHint: "CoFounder.jpg",
-    name: "Co-Founder Name",
-    role: "Co-Founder & CTO",
-    bio: "Leads engineering and architecture — the state machines, ledger, and simulator behind ChargeWay. Replace this bio with your own background.",
+    name: "Veer Shah",
+    role: "Co-Founder",
+    bio: "One of the people helping turn the ChargeWay vision into reality. Veer brings a collaborative mindset, fresh perspectives, and a commitment to building something meaningful. As part of the founding team, he contributes to shaping the journey of ChargeWay, helping transform ambitious ideas into practical solutions. His focus is on creating a platform that delivers real value to EV drivers and charging station partners."
+  },
+  {
+    photo: cofounder2Photo,
+    photoHint: "CoFounder2.jpg",
+    name: "Dipam Nar",
+    role: "Co-Founder",
+    bio: "A key part of the team building ChargeWay's future. Dipam shares the founding vision of making EV charging more accessible, dependable, and convenient. With a forward-thinking approach and a passion for innovation, he is part of the journey of turning a promising idea into a platform with real-world potential. Together, the goal is to build a charging ecosystem where technology, transparency, and customer experience come first."
   },
 ];
+
 
 const About = () => {
   const navigate = useNavigate();
@@ -55,21 +65,21 @@ const About = () => {
       const chargers = stations.flatMap(s => s.chargers || []);
       setStats({
         stations: stations.length,
-        chargers: chargers.length,
+        chargers: new Set(stations.flatMap(s => (s.chargers || []).map(c => `${s._id}:${c.unit ?? c.id}`))).size,
         cities: new Set(stations.map(s => s.address?.split(",").slice(-1)[0]?.trim()).filter(Boolean)).size,
       });
     });
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#0A0D14]">
+    <div className="min-h-screen bg-[#050807]">
       <MarketingNav />
 
       {/* ── Hero ── */}
       <section className="relative pt-40 pb-20 overflow-hidden">
         <img src={aboutHero} alt="Close-up of a ChargeWay ultrafast charging connector plugged into a vehicle at night"
           className="absolute inset-0 w-full h-full object-cover" />
-        <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,13,20,0.65) 0%, rgba(10,13,20,0.85) 60%, #0A0D14 100%)" }} />
+        <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(5,8,7,0.65) 0%, rgba(5,8,7,0.85) 60%, #050807 100%)" }} />
         <div className="relative max-w-4xl mx-auto px-6 text-center">
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold text-slate-300 border border-white/15 mb-6">
@@ -77,12 +87,10 @@ const About = () => {
             </div>
             <h1 className="text-white font-display font-bold leading-[1.05] mb-5" style={{ fontSize: "clamp(2.25rem, 5vw, 3.5rem)" }}>
               We're building the charging
-              network <span style={{ background: "linear-gradient(90deg,#FF8A3D,#7C6AE8)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>India's EVs deserve</span>
+              network <span style={{ background: "linear-gradient(90deg,#22E07A,#2DD4BF)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>India's EVs deserve</span>
             </h1>
             <p className="text-slate-300 text-lg leading-relaxed max-w-2xl mx-auto">
-              ChargeWay started as a simple question: why does finding a working, honestly-priced charger
-              still feel like guesswork? We're a small team building the marketplace and the simulator
-              that answers it — one properly integrated feature at a time.
+              ChargeWay was born from a simple question: why should finding a reliable, fairly priced EV charging station be so complicated? We believe charging an electric vehicle should be as seamless as driving one. That's why we're building a smarter EV charging marketplace and simulator — bringing station discovery, easy bookings, secure payments, and reliable charging experiences together, one thoughtfully built feature at a time.
             </p>
           </motion.div>
         </div>
@@ -111,20 +119,13 @@ const About = () => {
         <h2 className="text-page text-white mb-5">Our story</h2>
         <div className="space-y-4 text-slate-300 leading-relaxed">
           <p>
-            ChargeWay is currently a beta EV charging marketplace and simulator — not yet a
-            production OCPP-connected network. That's a deliberate choice: it lets us get the
-            booking, payment, and charging-session logic genuinely right — proper state machines,
-            an immutable wallet ledger, real authorization — before we plug in physical hardware.
+            ChargeWay was born from a simple vision: making EV charging easier, smarter, and more accessible for everyone. As electric vehicles become the future of transportation, finding a charging station, securing a booking, and managing payments shouldn't be complicated. We wanted to build a platform that brings the entire EV charging experience together in one seamless journey.
           </p>
           <p>
-            Replace this paragraph with the real founding story: what problem you personally ran
-            into, why "beta simulator first" was the right call, and what the first version of
-            ChargeWay looked like.
+            We chose to start with a beta simulator rather than rushing into physical charger integrations. This gives us the opportunity to build, test, and perfect every important part of the experience — from station discovery and bookings to secure payments, wallet transactions, and charging sessions. Our goal is simple: build a reliable foundation today that is ready for real-world EV charging tomorrow.
           </p>
           <p>
-            The plan from here is straightforward: keep the architecture honest enough that the
-            simulator can be swapped for real OCPP charger adapters later without a rewrite, and
-            keep shipping the features drivers and station partners actually asked for.
+            The journey doesn't stop here. We're continuously improving ChargeWay, listening to drivers and station partners, and preparing to connect real-world charging infrastructure through OCPP-compatible charger integrations. Our mission is to make every charging experience smoother, smarter, and more reliable — because the future of mobility deserves a better charging experience.
           </p>
         </div>
       </section>
@@ -136,10 +137,7 @@ const About = () => {
           <div className="p-8 sm:p-10">
             <h2 className="text-card text-white mb-3">One promise, everywhere in the app</h2>
             <p className="text-slate-300 text-sm leading-relaxed">
-              If a number is on your screen — a price, a charge level, a timer — it either came from
-              something that actually happened (a completed booking, a verified check-in, elapsed real
-              time), or it's clearly labeled as something you entered yourself. Nothing is dressed up to
-              look like a live sensor reading when it isn't one.
+              At ChargeWay, trust starts with transparency. Every price, charging level, timer, and booking update you see has a clear and honest source — whether it's based on a completed booking, a verified check-in, actual elapsed time, or information you entered yourself. We never present simulated data as real-time hardware readings or make assumptions look like facts. Because we believe technology should earn your trust, not just display impressive numbers.
             </p>
           </div>
         </div>
@@ -161,8 +159,8 @@ const About = () => {
               desc: "A 4-digit PIN, read aloud to station staff, is what actually starts your charging session — not a timer that starts the moment you tap \"book.\"" },
           ].map(c => (
             <div key={c.title} className="rounded-2xl p-6 border border-white/10" style={{ background: "rgba(255,255,255,0.03)" }}>
-              <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-4" style={{ background: "rgba(124,106,232,0.12)" }}>
-                <Icon name={c.icon} className="w-5 h-5 text-[#7C6AE8]" />
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-4" style={{ background: "rgba(45,212,191,0.12)" }}>
+                <Icon name={c.icon} className="w-5 h-5 text-[#2DD4BF]" />
               </div>
               <h3 className="text-white font-bold text-sm mb-2">{c.title}</h3>
               <p className="text-slate-400 text-xs leading-relaxed">{c.desc}</p>
@@ -171,32 +169,62 @@ const About = () => {
         </div>
       </section>
 
-      {/* ── How we're different ── */}
-      <section className="max-w-4xl mx-auto px-6 py-16">
-        <h2 className="text-page text-white text-center mb-3">Where we fit in</h2>
-        <p className="text-slate-400 text-center max-w-2xl mx-auto mb-10">
-          India's charging market already has large, established players — Tata Power EZ Charge,
-          Statiq, ChargeZone, Jio-bp Pulse, and Ather Grid among them — running thousands of chargers
-          between them. We're not trying to out-build their hardware footprint. We're building the
-          specific mechanics we think matter most and haven't seen done the way we'd want, as a small
-          team that can move faster on them than a large network can:
-        </p>
-        <div className="space-y-4">
-          {[
-            { t: "A reservation that's actually a reservation", d: "Booking a charger atomically claims it — it can't be double-booked by two people who both check availability a second apart." },
-            { t: "Charging starts on proof, not on a timer", d: "A PIN check-in ties the start of your session to an actual human confirmation that you're there, not to whenever you tapped \"book.\"" },
-            { t: "Partner economics you can see", d: "If a station is a third-party partner rather than ours, our commission on that booking is a config value an admin sets — not a black box." },
-            { t: "Every partner station is reviewed before it's public", d: "A self-listed station starts hidden and unbookable until we approve it — so what you see in search is what we've actually vetted, not just whatever anyone submitted." },
-          ].map(item => (
-            <div key={item.t} className="flex items-start gap-3 p-4 rounded-xl border border-white/10" style={{ background: "rgba(255,255,255,0.03)" }}>
-              <Icon name="check" className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-white text-sm font-semibold">{item.t}</p>
-                <p className="text-slate-400 text-xs mt-0.5 leading-relaxed">{item.d}</p>
-              </div>
-            </div>
-          ))}
+     
+{/* ── How we're different ── */}
+<section className="max-w-4xl mx-auto px-6 py-16">
+  <h2 className="text-page text-white text-center mb-3">
+    Where we fit in
+  </h2>
+
+  <p className="text-slate-400 text-center max-w-2xl mx-auto mb-10">
+    India's EV charging industry is growing rapidly, with established
+    players like Tata Power EZ Charge, Statiq, ChargeZone, Jio-bp Pulse,
+    and Ather Grid expanding the charging infrastructure. We're not
+    trying to win by building the biggest network. We're focused on
+    building a better charging experience — one where every booking
+    means something, every transaction is transparent, and every
+    charging session starts with trust. Here are four principles
+    shaping the way we're building ChargeWay:
+  </p>
+
+  <div className="space-y-4">
+    {[
+      {
+        t: "A booking you can actually count on",
+        d: "Once a driver books a charging slot, it's securely reserved for them. Our booking system prevents overlapping reservations, even when multiple drivers try to book the same slot at the same time."
+      },
+      {
+        t: "Real check-ins. Genuine charging sessions.",
+        d: "A booking alone doesn't start a charging session. Our PIN-based check-in confirms that the driver has actually arrived before the session begins. No assumed arrivals or artificial session starts."
+      },
+      {
+        t: "Transparent earnings for every partner",
+        d: "Station partners deserve clarity about every transaction. Commission rates for third-party stations are configured by administrators, keeping partner economics transparent, flexible, and accountable."
+      },
+      {
+        t: "Every listed station earns your trust",
+        d: "New partner-listed stations remain hidden and unavailable for booking until reviewed and approved by our team. This means drivers see reviewed listings rather than unverified station submissions."
+      },
+    ].map(item => (
+      <div
+        key={item.t}
+        className="flex items-start gap-3 p-4 rounded-xl border border-white/10"
+        style={{ background: "rgba(255,255,255,0.03)" }}
+      >
+        <Icon
+          name="check"
+          className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5"
+        />
+        <div>
+          <p className="text-white text-sm font-semibold">{item.t}</p>
+          <p className="text-slate-400 text-xs mt-0.5 leading-relaxed">
+            {item.d}
+          </p>
         </div>
+      </div>
+    ))}
+  </div>
+
         <p className="text-slate-500 text-xs text-center mt-8 max-w-xl mx-auto">
           We're a beta / simulator today, not yet connected to physical OCPP hardware — see the note on
           this below. Being small and early is exactly why we can hold these details to a higher bar
@@ -204,58 +232,106 @@ const About = () => {
         </p>
       </section>
 
-      {/* ── Partner Program: who controls what ── */}
-      <section className="max-w-5xl mx-auto px-6 py-16">
-        <h2 className="text-page text-white text-center mb-3">The Partner Program, in full</h2>
-        <p className="text-slate-400 text-center max-w-2xl mx-auto mb-12">
-          If you're a third-party station owner, here's exactly who controls what — no part of this is
-          left to guesswork on either side.
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="rounded-2xl p-6 border border-white/10" style={{ background: "rgba(255,138,61,0.05)" }}>
-            <h3 className="text-white font-bold text-sm mb-4 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg flex items-center justify-center text-xs" style={{ background: "rgba(255,138,61,0.15)" }}>⚡</span>
-              What ChargeWay (Admin) controls
-            </h3>
-            <ul className="space-y-2.5">
-              {[
-                "Reviews and approves or rejects every new partner application before it's ever visible to riders",
-                "Sets the commission percentage ChargeWay takes on partner energy revenue (shown to you before you apply)",
-                "Can reclassify a station between Owned and Partner if its status changes",
-                "Sets platform-wide policies — the platform fee riders pay, late-arrival fee rate, prepaid discount rate",
-                "Can suspend a listing if it violates the terms both sides agreed to at approval",
-              ].map(t => (
-                <li key={t} className="flex items-start gap-2 text-slate-300 text-xs leading-relaxed">
-                  <Icon name="check" className="w-3.5 h-3.5 text-[#FF8A3D] flex-shrink-0 mt-0.5" /> {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="rounded-2xl p-6 border border-white/10" style={{ background: "rgba(124,106,232,0.05)" }}>
-            <h3 className="text-white font-bold text-sm mb-4 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg flex items-center justify-center text-xs" style={{ background: "rgba(124,106,232,0.15)" }}>🤝</span>
-              What you (the Partner) control
-            </h3>
-            <ul className="space-y-2.5">
-              {[
-                "Your per-kWh price, station name, address, and coordinates",
-                "Which facilities you offer — parking, WiFi, restrooms, and so on",
-                "Each charger's hardware spec (type and power) and whether it's Available or under Maintenance",
-                "Whether your station is Online or Offline day to day, once approved",
-                "Verifying riders' check-in PINs at your location and replying to reviews",
-              ].map(t => (
-                <li key={t} className="flex items-start gap-2 text-slate-300 text-xs leading-relaxed">
-                  <Icon name="check" className="w-3.5 h-3.5 text-[#7C6AE8] flex-shrink-0 mt-0.5" /> {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-        <p className="text-slate-500 text-xs text-center mt-6">
-          Reserved and Charging charger states are never set manually by either side — those follow
-          real bookings automatically, so what riders see always matches what's actually happening.
-        </p>
-      </section>
+     
+{/* ── Partner Program: who controls what ── */}
+<section className="max-w-5xl mx-auto px-6 py-16">
+  <h2 className="text-page text-white text-center mb-3">
+    A partnership built on clarity
+  </h2>
+
+  <p className="text-slate-400 text-center max-w-2xl mx-auto mb-12">
+    A successful charging network starts with clear responsibilities.
+    At ChargeWay, we believe station owners should have control over
+    their business, while the platform ensures consistency, security,
+    and a reliable experience for every driver. Here's how the
+    responsibilities are shared:
+  </p>
+
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+    {/* ChargeWay Admin */}
+    <div
+      className="rounded-2xl p-6 border border-white/10"
+      style={{ background: "rgba(34,224,122,0.05)" }}
+    >
+      <h3 className="text-white font-bold text-sm mb-4 flex items-center gap-2">
+        <span
+          className="w-6 h-6 rounded-lg flex items-center justify-center text-xs"
+          style={{ background: "rgba(34,224,122,0.15)" }}
+        >
+          ⚡
+        </span>
+        What ChargeWay manages
+      </h3>
+
+      <ul className="space-y-2.5">
+        {[
+          "Reviews every partner application and approves or rejects listings before they become visible to drivers.",
+          "Defines the commission percentage applied to partner charging revenue, with the applicable rate disclosed before onboarding.",
+          "Manages station ownership classifications and updates them when the partnership status changes.",
+          "Establishes platform-wide policies, including platform fees, late-arrival charges, and prepaid booking discounts.",
+          "Can suspend partner listings when agreed platform policies or partnership terms are violated.",
+        ].map(t => (
+          <li
+            key={t}
+            className="flex items-start gap-2 text-slate-300 text-xs leading-relaxed"
+          >
+            <Icon
+              name="check"
+              className="w-3.5 h-3.5 text-[#22E07A] flex-shrink-0 mt-0.5"
+            />
+            {t}
+          </li>
+        ))}
+      </ul>
+    </div>
+
+    {/* Station Partner */}
+    <div
+      className="rounded-2xl p-6 border border-white/10"
+      style={{ background: "rgba(45,212,191,0.05)" }}
+    >
+      <h3 className="text-white font-bold text-sm mb-4 flex items-center gap-2">
+        <span
+          className="w-6 h-6 rounded-lg flex items-center justify-center text-xs"
+          style={{ background: "rgba(45,212,191,0.15)" }}
+        >
+          🤝
+        </span>
+        What you control as a partner
+      </h3>
+
+      <ul className="space-y-2.5">
+        {[
+          "Manage your station's pricing per kWh, business name, address, and location coordinates.",
+          "Choose and update the facilities available at your station, including parking, WiFi, restrooms, and other amenities.",
+          "Manage charger specifications, including connector type, charging capacity, and maintenance availability.",
+          "Control your station's day-to-day Online or Offline status after approval.",
+          "Verify driver check-in PINs at your location and respond to customer reviews.",
+        ].map(t => (
+          <li
+            key={t}
+            className="flex items-start gap-2 text-slate-300 text-xs leading-relaxed"
+          >
+            <Icon
+              name="check"
+              className="w-3.5 h-3.5 text-[#2DD4BF] flex-shrink-0 mt-0.5"
+            />
+            {t}
+          </li>
+        ))}
+      </ul>
+    </div>
+
+  </div>
+
+  <p className="text-slate-500 text-xs text-center mt-6 leading-relaxed">
+    Some things should never be left to manual updates. Reserved and
+    Charging states are managed automatically by the booking and
+    charging-session lifecycle, helping ensure that station availability
+    stays consistent with actual platform activity.
+  </p>
+</section>
 
       {/* ── Values ── */}
       <section className="max-w-7xl mx-auto px-6 py-16">
@@ -266,8 +342,8 @@ const About = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {VALUES.map(v => (
             <div key={v.title} className="rounded-2xl p-6 border border-white/10" style={{ background: "rgba(255,255,255,0.03)" }}>
-              <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-4" style={{ background: "rgba(255,138,61,0.12)" }}>
-                <Icon name={v.icon} className="w-5 h-5 text-[#FF8A3D]" />
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-4" style={{ background: "rgba(34,224,122,0.12)" }}>
+                <Icon name={v.icon} className="w-5 h-5 text-[#22E07A]" />
               </div>
               <h3 className="text-white font-bold text-sm mb-2">{v.title}</h3>
               <p className="text-slate-400 text-xs leading-relaxed">{v.desc}</p>
@@ -276,38 +352,61 @@ const About = () => {
         </div>
       </section>
 
-      {/* ── Founder / Co-Founder ── */}
-      <section className="max-w-5xl mx-auto px-6 py-16">
-        <h2 className="text-page text-white text-center mb-3">Who's behind ChargeWay</h2>
-        <p className="text-slate-400 text-center max-w-xl mx-auto mb-14">
-          A small founding team building the whole stack — product, engineering, and the
-          relationships with the station partners we run on.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
-          {TEAM.map(person => (
-            <div key={person.name} className="rounded-3xl p-8 border border-white/10 text-center"
-              style={{ background: "rgba(255,255,255,0.03)" }}>
-              <div className="w-32 h-32 rounded-full mx-auto mb-5 overflow-hidden border-2"
-                style={{ borderColor: "rgba(255,138,61,0.4)" }}>
-                <img src={person.photo} alt={`${person.name}, ${person.role}`} className="w-full h-full object-cover" />
-              </div>
-              <h3 className="text-white font-bold text-lg">{person.name}</h3>
-              <p className="text-[#FF8A3D] text-sm font-semibold mb-3">{person.role}</p>
-              <p className="text-slate-400 text-sm leading-relaxed">{person.bio}</p>
-            </div>
-          ))}
+      
+{/* ── Meet the Founding Team ── */}
+<section className="max-w-5xl mx-auto px-6 py-16">
+  <h2 className="text-page text-white text-center mb-3">
+    The people behind ChargeWay
+  </h2>
+
+  <p className="text-slate-400 text-center max-w-xl mx-auto mb-14">
+    Every big idea starts with a small team and a shared vision.
+    We're the people designing, building, and shaping ChargeWay
+    from the ground up — combining technology, innovation, and
+    a passion for making EV charging better.
+  </p>
+
+  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+    {TEAM.map(person => (
+      <div
+        key={person.name}
+        className="rounded-3xl p-8 border border-white/10 text-center"
+        style={{ background: "rgba(255,255,255,0.03)" }}
+      >
+        <div
+          className="w-32 h-32 rounded-full mx-auto mb-5 overflow-hidden border-2"
+          style={{ borderColor: "rgba(34,224,122,0.4)" }}
+        >
+          <img
+            src={person.photo}
+            alt={`${person.name}, ${person.role}`}
+            className="w-full h-full object-cover"
+          />
         </div>
-        <p className="text-slate-600 text-xs text-center mt-8">
-          To use real photos: replace <code className="text-slate-400">Frontend/Founder.jpg</code> and{" "}
-          <code className="text-slate-400">Frontend/CoFounder.jpg</code> with your own images — same
-          filenames, same folder — and update the names/roles/bios above in <code className="text-slate-400">About.jsx</code>.
+
+        <h3 className="text-white font-bold text-lg">
+          {person.name}
+        </h3>
+
+        <p className="text-[#22E07A] text-sm font-semibold mb-3">
+          {person.role}
         </p>
-      </section>
+
+        <p className="text-slate-400 text-sm leading-relaxed">
+          {person.bio}
+        </p>
+      </div>
+    ))}
+  </div>
+
+
+</section>
+
 
       {/* ── CTA ── */}
       <section className="relative overflow-hidden mx-6 mb-16 rounded-3xl">
         <img src={ctaImage} alt="A ChargeWay ultrafast charger" className="absolute inset-0 w-full h-full object-cover" />
-        <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, rgba(10,13,20,0.92) 40%, rgba(10,13,20,0.5) 100%)" }} />
+        <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, rgba(5,8,7,0.92) 40%, rgba(5,8,7,0.5) 100%)" }} />
         <div className="relative px-8 py-16 sm:px-16 max-w-xl">
           <h2 className="text-hero text-white mb-4">Want to build this with us?</h2>
           <p className="text-slate-300 mb-8">Whether you're a driver, a station partner, or just curious — get in touch.</p>

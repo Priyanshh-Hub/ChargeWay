@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../api/api';
 import { GlassCard, Btn, Spinner } from '../ui/index';
 import Icon from '../ui/Icon';
+import PaymentsHealth from './PaymentsHealth';
 
 const Field = ({ label, hint, value, onChange, prefix, suffix, step = "1" }) => (
   <div>
@@ -48,6 +49,7 @@ const AdminPlatformSettings = () => {
 
   return (
     <div className="space-y-6 max-w-3xl">
+      <PaymentsHealth />
       <div>
         <h1 className="text-page text-white">Platform Pricing</h1>
         <p className="text-slate-400 text-sm mt-1">
@@ -57,7 +59,7 @@ const AdminPlatformSettings = () => {
 
       <GlassCard className="p-6 space-y-5">
         <div>
-          <p className="text-xs font-semibold text-[#FF8A3D] uppercase tracking-wider mb-3">Platform Fee</p>
+          <p className="text-xs font-semibold text-[#22E07A] uppercase tracking-wider mb-3">Platform Fee</p>
           <div className="flex gap-6 flex-wrap">
             <Field label="Peak hours" prefix="₹" value={config.platformFeePeak} onChange={set("platformFeePeak")} />
             <Field label="Off-peak hours" prefix="₹" value={config.platformFeeOffPeak} onChange={set("platformFeeOffPeak")} />
@@ -65,7 +67,7 @@ const AdminPlatformSettings = () => {
         </div>
 
         <div className="pt-5 border-t border-white/5">
-          <p className="text-xs font-semibold text-[#FF8A3D] uppercase tracking-wider mb-3">Default Peak/Off-Peak Multipliers</p>
+          <p className="text-xs font-semibold text-[#22E07A] uppercase tracking-wider mb-3">Default Peak/Off-Peak Multipliers</p>
           <p className="text-xs text-slate-500 mb-3">Applied to a station's base rate wherever it turns on peak pricing.</p>
           <div className="flex gap-6 flex-wrap">
             <Field label="Peak multiplier" value={config.peakMultiplier} onChange={set("peakMultiplier")} step="0.05" suffix="×" />
@@ -77,7 +79,7 @@ const AdminPlatformSettings = () => {
         </div>
 
         <div className="pt-5 border-t border-white/5">
-          <p className="text-xs font-semibold text-[#FF8A3D] uppercase tracking-wider mb-3">Prepaid Incentive</p>
+          <p className="text-xs font-semibold text-[#22E07A] uppercase tracking-wider mb-3">Prepaid Incentive</p>
           <div className="flex gap-6 flex-wrap items-start">
             <Field label="UPI discount" value={Math.round(config.upiDiscountPct * 100)} onChange={v => set("upiDiscountPct")(v / 100)} suffix="%" />
             <Field label="Cash surcharge" prefix="₹" value={config.cashSurcharge} onChange={set("cashSurcharge")} />
@@ -86,7 +88,7 @@ const AdminPlatformSettings = () => {
           <label className="flex items-center gap-2.5 mt-4 cursor-pointer">
             <button type="button" onClick={() => set("applyDiscountToPartners")(!config.applyDiscountToPartners)}
               className="relative w-10 h-6 rounded-full flex-shrink-0 transition-all"
-              style={{ background: config.applyDiscountToPartners ? "#FF8A3D" : "rgba(255,255,255,0.15)" }}>
+              style={{ background: config.applyDiscountToPartners ? "#22E07A" : "rgba(255,255,255,0.15)" }}>
               <span className="absolute top-1 w-4 h-4 rounded-full bg-white transition-all" style={{ left: config.applyDiscountToPartners ? 20 : 4 }} />
             </button>
             <div>

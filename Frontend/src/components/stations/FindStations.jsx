@@ -6,6 +6,8 @@ import Icon from '../ui/Icon';
 import { isPeakHour } from '../../utils/pricing';
 import MapView from './MapView';
 
+import { countUnits } from '../../utils/chargers';
+import { modelOf, customerLabelFor } from '../../config/businessModels';
 const navigateToStation = (station) => {
   if (station.lat && station.lng) {
     window.open(`https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lng}&travelmode=driving`, '_blank');
@@ -105,19 +107,19 @@ const FindStations = ({ activeBooking, onViewStation }) => {
       </div>
 
       {/* Search & Filter */}
-      <div className="rounded-2xl border border-white/10 p-4" style={{ background: "rgba(15,25,45,0.8)" }}>
+      <div className="rounded-2xl border border-white/10 p-4" style={{ background: "rgba(9,16,13,0.8)" }}>
         <div className="flex gap-3 flex-wrap">
           <div className="flex-1 min-w-48 relative">
             <Icon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input type="text" value={search} onChange={e => setSearch(e.target.value)}
               placeholder="Search by name, city, facility..."
               className="w-full pl-9 pr-4 py-2.5 rounded-xl text-white text-sm outline-none border transition-all"
-              style={{ background: "rgba(255,255,255,0.05)", borderColor: search ? "rgba(255,138,61,0.4)" : "rgba(255,255,255,0.1)" }} />
+              style={{ background: "rgba(255,255,255,0.05)", borderColor: search ? "rgba(34,224,122,0.4)" : "rgba(255,255,255,0.1)" }} />
           </div>
 
           <select value={sort} onChange={e => setSort(e.target.value)}
             className="px-3 py-2.5 rounded-xl text-sm text-slate-300 outline-none border"
-            style={{ background: "rgba(30,40,60,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+            style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
             {SORT_OPTIONS.map(o => <option key={o.id} value={o.id}>Sort: {o.label}</option>)}
           </select>
 
@@ -129,9 +131,9 @@ const FindStations = ({ activeBooking, onViewStation }) => {
 
           <button onClick={() => setShowFilter(p => !p)}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border transition-all"
-            style={{ background: showFilter ? "rgba(255,138,61,0.1)" : "rgba(255,255,255,0.05)", borderColor: showFilter ? "rgba(255,138,61,0.4)" : "rgba(255,255,255,0.1)", color: showFilter ? "#FF8A3D" : "#94a3b8" }}>
+            style={{ background: showFilter ? "rgba(34,224,122,0.1)" : "rgba(255,255,255,0.05)", borderColor: showFilter ? "rgba(34,224,122,0.4)" : "rgba(255,255,255,0.1)", color: showFilter ? "#22E07A" : "#94a3b8" }}>
             <Icon name="analytics" className="w-4 h-4" />
-            Filters {activeFilterCount > 0 && <span className="w-5 h-5 rounded-full bg-[#FF8A3D] text-black text-xs font-black flex items-center justify-center">{activeFilterCount}</span>}
+            Filters {activeFilterCount > 0 && <span className="w-5 h-5 rounded-full bg-[#22E07A] text-black text-xs font-black flex items-center justify-center">{activeFilterCount}</span>}
           </button>
           {(search || activeFilterCount > 0 || sort !== "relevance") && (
             <button onClick={clearFilters} className="px-3 py-2.5 rounded-xl text-xs text-red-400 border border-red-400/20 hover:bg-red-400/10 transition-all">Clear All</button>
@@ -144,7 +146,7 @@ const FindStations = ({ activeBooking, onViewStation }) => {
               <label className="text-xs text-slate-400 font-medium mb-1.5 block">Status</label>
               <select value={filters.status} onChange={e => setFilters(p => ({ ...p, status: e.target.value }))}
                 className="w-full rounded-xl px-3 py-2 text-white text-sm outline-none border"
-                style={{ background: "rgba(30,40,60,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+                style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
                 <option>All</option><option>Online</option><option>Offline</option>
               </select>
             </div>
@@ -152,7 +154,7 @@ const FindStations = ({ activeBooking, onViewStation }) => {
               <label className="text-xs text-slate-400 font-medium mb-1.5 block">Charger Type</label>
               <select value={filters.chargerType} onChange={e => setFilters(p => ({ ...p, chargerType: e.target.value }))}
                 className="w-full rounded-xl px-3 py-2 text-white text-sm outline-none border"
-                style={{ background: "rgba(30,40,60,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+                style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
                 {chargerTypes.map(t => <option key={t}>{t}</option>)}
               </select>
             </div>
@@ -174,7 +176,7 @@ const FindStations = ({ activeBooking, onViewStation }) => {
 
       <p className="text-slate-400 text-sm">
         Showing <span className="text-white font-semibold">{filtered.length}</span> of {stations.length} stations
-        {search && <span> for "<span className="text-[#FF8A3D]">{search}</span>"</span>}
+        {search && <span> for "<span className="text-[#22E07A]">{search}</span>"</span>}
       </p>
 
       <MapView stations={filtered} onSelectStation={onViewStation} />
@@ -182,7 +184,7 @@ const FindStations = ({ activeBooking, onViewStation }) => {
       {filtered.length === 0 ? (
         <EmptyState icon="stations" title="No stations match your search"
           subtitle="Try clearing filters or searching a different area."
-          action={<button onClick={clearFilters} className="text-[#FF8A3D] text-sm hover:text-[#FFAB70]">Clear filters</button>} />
+          action={<button onClick={clearFilters} className="text-[#22E07A] text-sm hover:text-[#7CF2AE]">Clear filters</button>} />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {pageStations.map(s => {
@@ -191,22 +193,35 @@ const FindStations = ({ activeBooking, onViewStation }) => {
             const isFav = favorites.includes(String(s._id));
             return (
               <div key={s._id}
-                style={{ cursor: "pointer", borderRadius: "16px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(15,25,45,0.8)", padding: "20px", transition: "border-color 0.2s" }}
-                onMouseEnter={e => e.currentTarget.style.borderColor = "rgba(255,138,61,0.4)"}
+                style={{ cursor: "pointer", borderRadius: "16px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(9,16,13,0.8)", padding: "20px", transition: "border-color 0.2s" }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = "rgba(34,224,122,0.4)"}
                 onMouseLeave={e => e.currentTarget.style.borderColor = "rgba(255,255,255,0.1)"}>
 
                 <div className="flex items-start justify-between mb-3">
                   <div onClick={() => onViewStation(s)} className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-bold text-white">{s.name}</h3>
+                      {/* Subtle network label — riders never need to learn the five business models. */}
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
-                        style={{
-                          color: s.networkType === "Partner" ? "#a78bfa" : "#FF8A3D",
-                          background: s.networkType === "Partner" ? "rgba(167,139,250,0.12)" : "rgba(255,138,61,0.12)",
-                        }}
-                        title={s.networkType === "Partner" ? "Independently owned & operated — listed on ChargeWay" : "Owned and operated by ChargeWay"}>
-                        {s.networkType === "Partner" ? "🤝 Partner" : "⚡ ChargeWay"}
+                        style={{ color: modelOf(s).color, background: `${modelOf(s).color}1f` }}
+                        title={`${customerLabelFor(s)} · operated by ${modelOf(s).relationship.operator}`}>
+                        {customerLabelFor(s)}
                       </span>
+                      {/* Reliability Score — computed from this station's
+                          real completed/cancelled sessions and real fault
+                          reports over the last 30 days. Stations without
+                          enough history show nothing rather than a
+                          flattering invented number. */}
+                      {s.reliability?.score != null && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
+                          style={{
+                            color: s.reliability.score >= 90 ? "#4ade80" : s.reliability.score >= 75 ? "#38bdf8" : s.reliability.score >= 55 ? "#fbbf24" : "#f87171",
+                            background: s.reliability.score >= 90 ? "rgba(74,222,128,0.12)" : s.reliability.score >= 75 ? "rgba(56,189,248,0.12)" : s.reliability.score >= 55 ? "rgba(251,191,36,0.12)" : "rgba(248,113,113,0.12)",
+                          }}
+                          title={`${s.reliability.band} · ${s.reliability.sessionSuccessPct}% of sessions completed successfully · ${s.reliability.faultsInWindow} fault(s) reported in the last ${s.reliability.windowDays} days (based on ${s.reliability.sessionsInWindow} real sessions)`}>
+                          🛡 {s.reliability.score}/100
+                        </span>
+                      )}
                     </div>
                     <p className="text-slate-400 text-xs mt-0.5">{s.address}</p>
                   </div>
@@ -226,20 +241,30 @@ const FindStations = ({ activeBooking, onViewStation }) => {
                 )}
 
                 <div onClick={() => onViewStation(s)}>
-                  <div className="flex items-center justify-between text-sm mb-2">
-                    <span className="text-green-400 font-semibold">{avail} available of {s.chargers?.length}</span>
+                  <div className="flex items-center justify-between text-sm mb-1">
+                    <span className="text-green-400 font-semibold">{avail} of {s.chargers?.length || 0} guns free<span className="text-slate-400 font-normal"> · up to {Math.max(0, ...(s.chargers || []).map(c => c.power || 0))} kW</span></span>
                     <div className="flex items-center gap-2">
                       {s.peakPricing?.enabled && (
                         isPeakHour(new Date().getHours(), s.peakPricing)
                           ? <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full text-amber-400" style={{ background: "rgba(245,158,11,0.1)" }}>⚡ Peak now</span>
                           : <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full text-green-400" style={{ background: "rgba(34,197,94,0.1)" }}>🌙 Off-peak now</span>
                       )}
-                      <span className="text-[#FF8A3D] font-bold cw-figure">₹{s.price_per_kwh}/kWh</span>
+                      <span className="text-[#22E07A] font-bold cw-figure">₹{s.price_per_kwh}/kWh</span>
                     </div>
                   </div>
+                  {/* Predictive availability (blueprint Innovation 3) — only
+                      worth a line when it adds information beyond "there
+                      are free chargers right now", i.e. when everything's
+                      occupied. Always labeled as an estimate. */}
+                  {avail === 0 && s.availabilityForecast?.headline && (
+                    <p className="text-[11px] text-slate-400 mb-2" title={s.availabilityForecast.basis ? `Estimated from ${s.availabilityForecast.basis}` : undefined}>
+                      ⏱ {s.availabilityForecast.headline}
+                      {s.availabilityForecast.demandNote && <span className="text-amber-400"> · {s.availabilityForecast.demandNote}</span>}
+                    </p>
+                  )}
                   <div className="flex gap-1.5 flex-wrap mb-2">
                     {types.map(t => (
-                      <span key={t} className="text-xs px-2 py-0.5 rounded-md text-purple-400 border border-purple-400/20"
+                      <span key={t} className="text-xs px-2 py-0.5 rounded-md text-teal-400 border border-teal-400/20"
                         style={{ background: "rgba(167,139,250,0.08)" }}>{t}</span>
                     ))}
                   </div>
@@ -259,14 +284,14 @@ const FindStations = ({ activeBooking, onViewStation }) => {
                 {/* Bottom action row */}
                 <div className="flex gap-2 mt-3">
                   <button onClick={() => onViewStation(s)}
-                    className="flex-1 text-center py-2 rounded-xl text-xs font-bold text-[#FF8A3D] border border-[#FF8A3D]/20 transition-all hover:bg-[#FF8A3D]/10"
-                    style={{ background: "rgba(255,138,61,0.05)" }}>
+                    className="flex-1 text-center py-2 rounded-xl text-xs font-bold text-[#22E07A] border border-[#22E07A]/20 transition-all hover:bg-[#22E07A]/10"
+                    style={{ background: "rgba(34,224,122,0.05)" }}>
                     View Station →
                   </button>
                   <button
                     onClick={e => { e.stopPropagation(); navigateToStation(s); }}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all"
-                    style={{ background: "linear-gradient(135deg,#5B47E0,#FF8A3D)", color: "#fff", border: "none", cursor: "pointer", boxShadow: "0 0 10px rgba(91,71,224,0.25)" }}>
+                    style={{ background: "linear-gradient(135deg,#12B5CB,#22E07A)", color: "#fff", border: "none", cursor: "pointer", boxShadow: "0 0 10px rgba(18,181,203,0.25)" }}>
                     🗺️ Navigate
                   </button>
                 </div>
@@ -288,7 +313,7 @@ const FindStations = ({ activeBooking, onViewStation }) => {
             {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
               <button key={p} onClick={() => setPage(p)}
                 className="w-8 h-8 rounded-lg text-xs font-semibold flex items-center justify-center transition-all"
-                style={p === page ? { background: "rgba(255,138,61,0.15)", color: "#FF8A3D" } : { color: "#64748b" }}>
+                style={p === page ? { background: "rgba(34,224,122,0.15)", color: "#22E07A" } : { color: "#64748b" }}>
                 {p}
               </button>
             ))}
