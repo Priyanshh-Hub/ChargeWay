@@ -1,8 +1,9 @@
 const mongoose = require("mongoose");
 const logger = require("../utils/logger");
 
-const MONGO_URI = process.env.MONGO_URI || "mongodb://localhost:27017/chargeway";
-
+const MONGO_URI = (
+  process.env.MONGO_URI || "mongodb://localhost:27017/chargeway"
+).trim();
 // Previously this used Mongoose's default 30s serverSelectionTimeout with
 // no retry — meaning a slow/misconfigured DB (wrong URI, an Atlas cluster
 // still waking up, IP not whitelisted) made the ENTIRE server hang for up
@@ -10,13 +11,23 @@ const MONGO_URI = process.env.MONGO_URI || "mongodb://localhost:27017/chargeway"
 // before calling app.listen(). Nothing responded — not even /api/health —
 // for the whole 30s. Fixed: fail fast (5s) and retry with backoff instead
 // of crashing the process on the first hiccup.
+logger.info({
+  mongoUriExists: Boolean(MONGO_URI),
+  validMongoScheme:
+    MONGO_URI.startsWith("mongodb://") ||
+    MONGO_URI.startsWith("mongodb+srv://"),
+  mongoUriLength: MONGO_URI.length
+}, "MongoDB configuration check");
+
+
+
 const connectDB = async (retries = 5, delayMs = 3000) => {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       await mongoose.connect(MONGO_URI, {
         serverSelectionTimeoutMS: 5000, // fail fast instead of the 30s default
       });
-      logger.info(`MongoDB connected: ${MONGO_URI}`);
+logger.info("MongoDB connected successfully");
       await repairGoogleIdIndex();
       await repairBookingInvoiceNo();
       await repairLegacyStationApprovalStatus();
