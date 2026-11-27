@@ -109,7 +109,14 @@ app.use(express.urlencoded({ extended: true }));
 if (!fs.existsSync("uploads")) fs.mkdirSync("uploads");
 app.use("/uploads", express.static("uploads"));
 
-app.get("/api/health", (req, res) => res.json({ status: "ok", uptime: process.uptime() }));
+app.get("/api/health", (req, res) => res.json({ status: "ok", db: require("mongoose").connection.readyState === 1 ? "connected" : "connecting", uptime: process.uptime() }));
+
+const mongoose = require("mongoose");
+// While the DB is down, return a clear 503 instead of hanging requests.
+app.use("/api", (req, res, next) => {
+  if (req.path === "/health" || mongoose.connection.readyState === 1) return next();
+  res.status(503).json({ error: "Database is not connected yet. Please retry in a few seconds.", code: "DB_UNAVAILABLE" });
+});
 
 // ── Mount Routes ─────────────────────────────────────────────
 app.use("/api/auth",      authRoutes);
@@ -143,15 +150,27 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message || "Internal server error" });
 });
 
-// ── Connect DB & Start ────────────────────────────────────────
+// ── Start ─────────────────────────────────────────────────────
+// Start listening FIRST, then connect to MongoDB in the background.
+// Render marks a deploy failed if the service doesn't open its port in time;
+// previously a slow/blocked MongoDB meant the port never opened and the
+// process exited, so you only ever saw "deploy failed / exited with status 1".
+// Now the API comes up immediately, /api/health shows the DB state, and the
+// server keeps retrying MongoDB instead of dying.
 const PORT = process.env.PORT || 5000;
 
-connectDB().then(() => {
-  app.listen(PORT, () => {
-    logger.info(`🚀 ChargeWay API running at http://localhost:${PORT}`);
-    require("./utils/settlementRunner").startSettlementScheduler();
-  });
-}).catch(() => {
-  logger.error("Server not started — could not connect to MongoDB. Fix MONGO_URI and restart.");
-  process.exit(1);
+app.listen(PORT, "0.0.0.0", () => {
+  logger.info(`🚀 ChargeWay API listening on port ${PORT}`);
+  connectWithRetry();
 });
+
+async function connectWithRetry() {
+  try {
+    await connectDB();
+    await require("./utils/ensureAdmin").ensureAdmin();
+    require("./utils/settlementRunner").startSettlementScheduler();
+  } catch (err) {
+    logger.error("MongoDB not reachable yet — retrying in 15s. Check MONGO_URI (Render → Environment) and Atlas → Network Access (allow 0.0.0.0/0).");
+    setTimeout(connectWithRetry, 15000);
+  }
+}

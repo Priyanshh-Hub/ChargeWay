@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: chargeway-api
+    runtime: node
+    rootDir: Backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_NAME
+        value: Priyansh
+      - key: ADMIN_EMAIL
+        value: priyanshp715@gmail.com
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://chargewayev.vercel.app
+      - key: APP_URL
+        value: https://chargewayev.vercel.app

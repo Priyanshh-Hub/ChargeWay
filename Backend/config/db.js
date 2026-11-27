@@ -1,9 +1,17 @@
 const mongoose = require("mongoose");
 const logger = require("../utils/logger");
 
+// Accept either variable name (MONGO_URI is canonical; MONGODB_URI is what many
+// hosts/tutorials use). On Render, set this in Dashboard -> Environment.
 const MONGO_URI = (
-  process.env.MONGO_URI || "mongodb://localhost:27017/chargeway"
+  process.env.MONGO_URI || process.env.MONGODB_URI || "mongodb://localhost:27017/chargeway"
 ).trim();
+
+// An Atlas URI with no database name in it (…mongodb.net or …mongodb.net/?opts)
+// silently stores everything in a database called "test". Force "chargeway"
+// unless the URI already names one.
+const hasDbName = /^mongodb(\+srv)?:\/\/[^/]+\/[^/?]+/.test(MONGO_URI);
+const MONGO_OPTS = hasDbName ? {} : { dbName: process.env.MONGO_DB_NAME || "chargeway" };
 // Previously this used Mongoose's default 30s serverSelectionTimeout with
 // no retry — meaning a slow/misconfigured DB (wrong URI, an Atlas cluster
 // still waking up, IP not whitelisted) made the ENTIRE server hang for up
@@ -22,10 +30,12 @@ logger.info({
 
 
 const connectDB = async (retries = 5, delayMs = 3000) => {
+  if (mongoose.connection.readyState === 1) return;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       await mongoose.connect(MONGO_URI, {
-        serverSelectionTimeoutMS: 5000, // fail fast instead of the 30s default
+        serverSelectionTimeoutMS: 8000, // fail fast instead of the 30s default
+        ...MONGO_OPTS,
       });
 logger.info("MongoDB connected successfully");
       await repairGoogleIdIndex();
@@ -40,7 +50,7 @@ logger.info("MongoDB connected successfully");
     } catch (err) {
       logger.error(`MongoDB connection attempt ${attempt}/${retries} failed: ${err.message}`);
       if (attempt === retries) {
-        logger.error("MongoDB unreachable after all retries. Check MONGO_URI in .env — see .env.example.");
+        logger.error("MongoDB unreachable after all retries. Check MONGO_URI in Render -> Environment, and that Atlas -> Network Access allows 0.0.0.0/0.");
         throw err;
       }
       await new Promise(r => setTimeout(r, delayMs));
