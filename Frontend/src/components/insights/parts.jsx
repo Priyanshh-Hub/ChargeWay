@@ -13,14 +13,28 @@ export const num = (n, d = 0) => (Number(n) || 0).toLocaleString("en-IN", { maxi
 export function useInsights(path, days) {
   const [state, setState] = useState({ loading: true, data: null, error: "", planRequired: false });
   useEffect(() => {
-    let live = true;
-    setState(s => ({ ...s, loading: true, error: "" }));
-    api.get(`${path}?days=${days}`).then(res => {
-      if (!live) return;
-      if (res.ok) setState({ loading: false, data: res.data, error: "", planRequired: false });
-      else setState({ loading: false, data: null, error: res.error || "Couldn't load analytics", planRequired: res.code === "PLAN_REQUIRED" });
-    });
-    return () => { live = false; };
+    let live = true, last = 0, timer = null;
+    // `quiet` reloads keep the old numbers on screen (no flicker) and just swap in the new ones.
+    const load = (quiet) => {
+      last = Date.now();
+      if (!quiet) setState(s => ({ ...s, loading: true, error: "" }));
+      api.get(`${path}?days=${days}`).then(res => {
+        if (!live) return;
+        if (res.ok) setState({ loading: false, data: res.data, error: "", planRequired: false });
+        else if (!quiet) setState({ loading: false, data: null, error: res.error || "Couldn't load analytics", planRequired: res.code === "PLAN_REQUIRED" });
+      });
+    };
+    load(false);
+    // A booking changed (charging finished, payment, cancel): refresh shortly after (debounced).
+    const onChanged = () => { clearTimeout(timer); timer = setTimeout(() => load(true), 600); };
+    // Coming back to the tab: refresh if the numbers are more than 30 s old.
+    const onVisible = () => { if (!document.hidden && Date.now() - last > 30000) load(true); };
+    // And a slow heartbeat while the tab is open.
+    const beat = setInterval(() => { if (!document.hidden) load(true); }, 60000);
+    window.addEventListener("cw-bookings-changed", onChanged);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => { live = false; clearTimeout(timer); clearInterval(beat); window.removeEventListener("cw-bookings-changed", onChanged); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); };
   }, [path, days]);
   return state;
 }

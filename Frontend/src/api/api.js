@@ -17,9 +17,22 @@ export const getToken = () => _authToken;
 let _onUnauthorized = null;
 export const onUnauthorized = (cb) => { _onUnauthorized = cb; };
 
+const _inflight = new Map();
+
 // ── Core API Helper ──────────────────────────────────────────
 export const api = {
-  async request(endpoint, method = "GET", body = null, isFormData = false) {
+  // Identical GETs that are already in flight share one network request (e.g. Dashboard, sidebar and
+  // map all asking for /stations in the same moment). Nothing is cached after it completes.
+  request(endpoint, method = "GET", body = null, isFormData = false) {
+    if (method !== "GET") return api._do(endpoint, method, body, isFormData);
+    const key = `${getToken() || ""}|${endpoint}`;
+    if (_inflight.has(key)) return _inflight.get(key);
+    const p = api._do(endpoint, method, body, isFormData).finally(() => _inflight.delete(key));
+    _inflight.set(key, p);
+    return p;
+  },
+
+  async _do(endpoint, method = "GET", body = null, isFormData = false) {
     const headers = {};
     if (!isFormData) headers["Content-Type"] = "application/json";
     if (getToken()) headers["Authorization"] = `Bearer ${getToken()}`;

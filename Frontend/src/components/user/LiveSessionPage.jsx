@@ -90,6 +90,13 @@ const LiveSessionPage = ({ user, onCancelBooking, setActiveView }) => {
   const liveEnergy = booking ? (booking.energyKwh * progress) : 0;
   const liveCost   = booking ? (booking.totalCost * progress) : 0;
   const isComplete = progress >= 1;
+  // At 100% the server finishes the session itself; nudge the app to pick that up right away.
+  useEffect(() => {
+    if (!isComplete || !booking?._id) return;
+    const t = setTimeout(() => { loadBooking(); window.dispatchEvent(new Event("cw-bookings-changed")); }, 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isComplete, booking?._id]);
 
   // Ending a RUNNING session is not a cancellation: the rider is billed only
   // for the energy delivered so far (same rule as the live numbers above) and

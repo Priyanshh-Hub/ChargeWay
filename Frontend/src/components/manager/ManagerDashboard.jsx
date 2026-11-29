@@ -108,6 +108,13 @@ const ManagerDashboard = ({ user, setActiveView }) => {
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMsg,    setSettingsMsg]    = useState('');
 
+  useEffect(() => {
+    const onChanged = () => loadData();
+    window.addEventListener('cw-bookings-changed', onChanged);
+    return () => window.removeEventListener('cw-bookings-changed', onChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const loadData = async () => {
     const [stRes, bkRes] = await Promise.all([
       api.get("/stations"),

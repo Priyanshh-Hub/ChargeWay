@@ -5,7 +5,7 @@ const User    = require("../models/User");
 const { verifyToken, requireRole, optionalAuth } = require("../middleware/auth");
 const { logAudit } = require("../utils/audit");
 const { createNotification } = require("../utils/notify");
-const { releaseExpiredReservations } = require("../utils/bookingExpiry");
+const { releaseExpiredReservations, nudgeExpiredReservations } = require("../utils/bookingExpiry");
 const { attachReliability } = require("../utils/reliability");
 const { attachAvailabilityForecast, predictPerCharger } = require("../utils/predictiveAvailability");
 // multer upload — only needed for image upload route
@@ -28,15 +28,23 @@ const isApproved = (station) => station.approvalStatus === "Approved" || station
 // must not be visible to riders (beta_model.txt §47) or count in
 // landing-page stats. A Station Manager can still see their own pending/
 // rejected station (to check application status); Admin sees everything.
+const stationsCache = { at: 0, body: null };
 router.get("/", optionalAuth, async (req, res) => {
   try {
     // Clean up any stale unpaid reservations before deciding what's
     // "Available" — otherwise a charger held by an abandoned/failed
     // payment shows as permanently Reserved to every rider who looks,
     // even though nothing is actually happening with it anymore.
-    await releaseExpiredReservations();
+    nudgeExpiredReservations();   // background + throttled; the 1-minute sweep in server.js is the safety net
 
     const role = req.user?.role;
+    // Riders and visitors all get the same list, so share one short-lived copy instead of recomputing the
+    // station join + reliability + forecast queries for every request.
+    const shared = role !== "Admin" && role !== "Station Manager";
+    if (shared && stationsCache.body && Date.now() - stationsCache.at < 6000) {
+      res.set("X-Cache", "HIT");
+      return res.json(stationsCache.body);
+    }
     // `{ $exists: false }` matters here: a station created before the
     // approvalStatus field existed has NO such key in its stored document
     // at all — Mongoose's schema default ("Approved") only applies to
@@ -66,7 +74,9 @@ router.get("/", optionalAuth, async (req, res) => {
     // yet" rather than an invented number.
     const withReliability = await attachReliability(stations);
     const withForecast = await attachAvailabilityForecast(withReliability);
-    res.json({ stations: withForecast });
+    const body = { stations: withForecast };
+    if (shared) { stationsCache.body = JSON.parse(JSON.stringify(body)); stationsCache.at = Date.now(); }
+    res.json(body);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

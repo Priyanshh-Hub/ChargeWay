@@ -1,4 +1,5 @@
 const express = require("express");
+const logger = require("../utils/logger");
 const Booking = require("../models/Booking");
 const User = require("../models/User");
 const { canCharge, vehicleClassFor, maxSessionKwh, isHeavy } = require("../utils/vehicleClasses");
@@ -71,14 +72,35 @@ router.get("/", verifyToken, async (req, res) => {
     else if (req.user.role === "Station Manager") {
       query.stationId = { $in: await idsWhere(viewQuery(req.user.id)) };
     }
+    // Newest first, capped: an account with years of history shouldn't download all of it on every page.
+    const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit) || (req.user.role === "User" ? 300 : 500)));
     const bookings = await Booking.find(query)
       .populate("userId", "name email")
       .populate("stationId", "name address")
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
     res.json({ bookings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// GET /api/bookings/pulse — a tiny "did anything change?" check the app polls every few seconds.
+// It returns a signature of the 6 most recently touched bookings (id, status, payment, charging start), so
+// the frontend only re-downloads the full list when this changes: completion, payment, cancel, check-in.
+router.get("/pulse", verifyToken, async (req, res) => {
+  try {
+    let query = {};
+    if (req.user.role === "User") query.userId = req.user.id;
+    else if (req.user.role === "Station Manager") query.stationId = { $in: await idsWhere(viewQuery(req.user.id)) };
+    await completeFinishedSessions(query).catch(() => {});      // a finished session flips to Completed right now
+    const rows = await Booking.find(query).sort({ updatedAt: -1 }).limit(6)
+      .select("status paymentStatus checkedIn chargingStartedAt updatedAt").lean();
+    const sig = rows.map(b => [b._id, b.status, b.paymentStatus, b.checkedIn ? 1 : 0, b.chargingStartedAt ? 1 : 0, new Date(b.updatedAt).getTime()].join(":")).join("|");
+    res.set("Cache-Control", "no-store");
+    res.json({ sig, count: rows.length });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // POST /api/bookings
@@ -472,5 +494,42 @@ router.put("/:id/complete", verifyToken, requireRole("Admin", "Station Manager")
     res.status(500).json({ error: err.message });
   }
 });
+
+
+// ── Auto-complete finished sessions ─────────────────────────────────────────────────────────────
+// The rider's screen shows 100% when chargingStartedAt + duration has passed, but until now the booking stayed
+// "Upcoming" (charger still "Charging", dashboard unchanged) until the rider pressed End or a manager completed
+// it by hand — which is why people had to refresh and still saw a running session. Now the server finishes it
+// itself, exactly like the manager's /complete (invoice, cash recorded as collected, charger freed, notification).
+// `scope` narrows the search (one rider's bookings, or a manager's stations). The claim is atomic, so two requests
+// (or the 1-minute sweep) can never complete the same session twice.
+async function completeFinishedSessions(scope = {}) {
+  const candidates = await Booking.find({ ...scope, status: "Upcoming", chargingStartedAt: { $ne: null } })
+    .select("_id chargingStartedAt duration").lean();
+  const now = Date.now();
+  const due = candidates.filter((b) => now - new Date(b.chargingStartedAt).getTime() >= Math.max(1, b.duration || 1) * 60000);
+  let done = 0;
+  for (const c of due) {
+    const booking = await Booking.findOneAndUpdate(
+      { _id: c._id, status: "Upcoming", chargingStartedAt: { $ne: null } },
+      { $set: { status: "Completed", completedAt: new Date() } }, { new: true });
+    if (!booking) continue;                                    // someone else finished it first
+    try {
+      if (!booking.invoiceNo) booking.invoiceNo = await generateInvoiceNo();
+      let cashCollected = false;
+      if (booking.paymentMethod === "Cash" && booking.paymentStatus !== "paid") { booking.paymentStatus = "paid"; cashCollected = true; }
+      await booking.save();
+      if (cashCollected) {
+        const Transaction = require("../models/Transaction");
+        await Transaction.create({ userId: booking.userId, type: "booking_payment", amount: booking.totalCost, status: "success", paymentMethod: "Cash", bookingId: booking._id, note: `Cash collected at ${booking.stationName || "station"}` });
+      }
+      await Station.findOneAndUpdate({ _id: booking.stationId, "chargers.id": booking.chargerId }, { $set: { "chargers.$.status": "Available" } });
+      await createNotification(booking.userId, "session_complete", `Your charging session at ${booking.stationName} is complete — ${booking.energyKwh} kWh delivered.`, booking._id);
+      done++;
+    } catch (err) { logger.error({ err: err?.message, bookingId: String(c._id) }, "auto-complete follow-up failed"); }
+  }
+  return done;
+}
+router.completeFinishedSessions = completeFinishedSessions;
 
 module.exports = router;

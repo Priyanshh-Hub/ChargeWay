@@ -101,5 +101,15 @@ const BookingSchema = new mongoose.Schema({
 // runs on every single booking creation (routes/bookings.js POST /) —
 // the single highest-frequency query against this collection.
 BookingSchema.index({ userId: 1, status: 1 });
+// The queries below run on every dashboard / insights / reliability call. Without these Mongo scans the
+// whole bookings collection each time, which is what makes the app slower as bookings pile up.
+BookingSchema.index({ userId: 1, createdAt: -1 });
+BookingSchema.index({ userId: 1, updatedAt: -1 });
+BookingSchema.index({ stationId: 1, status: 1 });
+BookingSchema.index({ stationId: 1, date: -1 });
+BookingSchema.index({ stationId: 1, updatedAt: -1 });
+BookingSchema.index({ date: 1, status: 1 });
+BookingSchema.index({ updatedAt: -1 });
+BookingSchema.index({ status: 1, paymentStatus: 1, paymentMethod: 1 });   // reservation-expiry sweep
 
 module.exports = mongoose.model("Booking", BookingSchema);

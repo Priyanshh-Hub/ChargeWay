@@ -11,7 +11,7 @@ const Icon = ({ name, className, style }) => {
     excel:     <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />,
     check:     <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />,
     x:         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />,
-    car:       <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />,
+    car:       <><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l1.55-4.4A2.25 2.25 0 017.42 7.5h9.16a2.25 2.25 0 012.12 1.6l1.55 4.4" /><rect x="3" y="13.5" width="18" height="4.5" rx="1.6" /><circle cx="7.5" cy="18.75" r="1.5" /><circle cx="16.5" cy="18.75" r="1.5" /><path strokeLinecap="round" d="M6.5 15.75h.01M17.5 15.75h.01" /></>,
     download:  <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />,
     info:      <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />,
     upload:    <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />,
@@ -23,6 +23,20 @@ const Icon = ({ name, className, style }) => {
     edit:      <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />,
     trash:     <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />,
     plug:      <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 21v-4.5m0 0V9.75m0 6.75h-3a3 3 0 01-3-3v-1.5m6 4.5a3 3 0 003-3v-1.5m-9 0V4.5A1.5 1.5 0 019 3h1.5m-1.5 9h9m-9 0a1.5 1.5 0 01-1.5-1.5v-3A1.5 1.5 0 019 6h6a1.5 1.5 0 011.5 1.5v3a1.5 1.5 0 01-1.5 1.5m-6 0V4.5m6 7.5V4.5m0 0h1.5A1.5 1.5 0 0118 6" />,
+    truck:     <><path strokeLinecap="round" strokeLinejoin="round" d="M2.5 6.75h11v9.5h-11zM13.5 9.75h4.1l2.9 3.4v3.1h-7" /><circle cx="7" cy="17.75" r="1.75" /><circle cx="17" cy="17.75" r="1.75" /></>,
+    bus:       <><rect x="4" y="3.75" width="16" height="13.5" rx="2.5" /><path strokeLinecap="round" strokeLinejoin="round" d="M4 11.25h16M8.25 3.75v7.5M15.75 3.75v7.5" /><circle cx="8" cy="19.5" r="1.5" /><circle cx="16" cy="19.5" r="1.5" /></>,
+    fleet:     <><path strokeLinecap="round" strokeLinejoin="round" d="M1.75 8h9v7.5h-9zM10.75 10.5h3.4l2.35 2.8v2.2h-5.75" /><circle cx="5" cy="17.25" r="1.5" /><circle cx="13.25" cy="17.25" r="1.5" /><path strokeLinecap="round" d="M18.5 7.5l2 2-2 2" /></>,
+    route:     <><circle cx="6" cy="18" r="2" /><circle cx="18" cy="6" r="2" /><path strokeLinecap="round" strokeLinejoin="round" d="M8 18h7.5a3 3 0 000-6h-7a3 3 0 010-6H16" /></>,
+    mail:      <><rect x="3" y="5.5" width="18" height="13" rx="2.25" /><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 7.25l8.25 6 8.25-6" /></>,
+    inbox:     <path strokeLinecap="round" strokeLinejoin="round" d="M3 13l2.4-7A2 2 0 017.3 4.5h9.4a2 2 0 011.9 1.5L21 13v4.75a2 2 0 01-2 2H5a2 2 0 01-2-2V13zm0 0h5l1.5 2.5h5L16 13h5" />,
+    agreement: <><path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l4 4v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1z" /><path strokeLinecap="round" strokeLinejoin="round" d="M14 3v4h4M9.25 14.25l1.75 1.75 3.5-3.5" /></>,
+    audit:     <><rect x="6" y="4.5" width="12" height="16.5" rx="2" /><path strokeLinecap="round" strokeLinejoin="round" d="M9.5 4.5V3.75h5v.75M9.25 11h5.5M9.25 14.5h5.5M9.25 18h3" /></>,
+    banknote:  <><rect x="2.75" y="6.25" width="18.5" height="11.5" rx="2" /><circle cx="12" cy="12" r="2.5" /><path strokeLinecap="round" d="M6 9.5h.01M18 14.5h.01" /></>,
+    layers:    <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l9 4.75-9 4.75-9-4.75L12 3zM3 12.25l9 4.75 9-4.75M3 16.75L12 21.5l9-4.75" />,
+    dashboard: <><rect x="3.5" y="3.5" width="7" height="8" rx="1.75" /><rect x="13.5" y="3.5" width="7" height="5" rx="1.75" /><rect x="13.5" y="11.5" width="7" height="9" rx="1.75" /><rect x="3.5" y="14.5" width="7" height="6" rx="1.75" /></>,
+    phone:     <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3h2.5l1.5 4-2 1.25a11 11 0 005.5 5.5L15.5 11.75l4 1.5v2.5a2 2 0 01-2.2 2A15.5 15.5 0 013.75 5.2 2 2 0 016.75 3z" />,
+    radar:     <><circle cx="12" cy="12" r="8.75" /><circle cx="12" cy="12" r="4.5" /><path strokeLinecap="round" strokeLinejoin="round" d="M12 12l5.5-5.5" /></>,
+    sparkle:   <path strokeLinecap="round" strokeLinejoin="round" d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9L12 3.5zM18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" />,
     shield:    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />,
     mail:      <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />,
     lock:      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />,
@@ -34,7 +48,7 @@ const Icon = ({ name, className, style }) => {
   };
   return (
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className={className} style={style}>
-      {icons[name]}
+      {icons[name] || icons.info}
     </svg>
   );
 };

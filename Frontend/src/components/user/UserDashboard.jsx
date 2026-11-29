@@ -237,10 +237,9 @@ const UserDashboard = ({ user, setActiveView, activeBooking, onCancelBooking }) 
       if (pcRes.ok) setPlatformConfig(pcRes.data.config);
       setLoading(false);
     })();
-    // Poll for the session-complete transition while the dashboard is
-    // open, so it shows up without needing a manual refresh.
-    const id = setInterval(loadBookings, 10000);
-    return () => clearInterval(id);
+    // No interval needed: App.jsx runs a tiny live check and fires "cw-bookings-changed" the moment a
+    // session completes, is paid or is cancelled, which makes this page reload (see the listener above).
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

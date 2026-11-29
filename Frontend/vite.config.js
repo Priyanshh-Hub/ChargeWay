@@ -6,6 +6,8 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {
+      // Libraries like framer-motion ship "use client" markers meant for Next.js; they are harmless in a Vite build.
+      onwarn(warning, warn) { if (warning.code === 'MODULE_LEVEL_DIRECTIVE') return; warn(warning); },
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return

@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { EmailComposerProvider } from './components/admin/EmailComposer';
+import WelcomeLoader, { rememberSession, forgetSession } from './components/ui/WelcomeLoader';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Toaster, toast } from 'react-hot-toast';
 
@@ -126,12 +127,7 @@ function StationDetailRoute({ user, onConfirmBooking, activeBooking }) {
 function RestoringSpinner() {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t); }, []);
-  return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-6 text-center">
-      <Spinner text="Preparing your charging experience..." />
-      {slow && <p className="text-sm text-slate-400 max-w-sm">The server is waking up after being idle — this first load can take up to a minute. Thanks for waiting.</p>}
-    </div>
-  );
+  return <WelcomeLoader slowNote={slow} />;
 }
 
 function AppRoutes() {
@@ -155,6 +151,7 @@ function AppRoutes() {
   const handleLogout = useCallback((opts = {}) => {
     setToken(null);
     localStorage.removeItem("cw_token");
+    forgetSession();
     setCurrentUser(null);
     setActiveBooking(null);
     navigate("/login", { replace: true });
@@ -196,35 +193,19 @@ function AppRoutes() {
 
     setToken(saved);
     api.get("/auth/me").then(res => {
-      if (res.ok) setCurrentUser(res.data.user);
+      if (res.ok) { setCurrentUser(res.data.user); rememberSession(res.data.user); }
       else localStorage.removeItem("cw_token");
       setRestoringSession(false);
     });
   }, []);
 
-  // ── Notification bell data — real recent activity, not fake data ──
-  useEffect(() => {
-    if (!currentUser || currentUser.role !== "User") return;
-    api.get("/bookings").then(res => {
-      if (res.ok) {
-        const items = res.data.bookings.slice(0, 5).map(b => ({
-          title: `${b.status === "Upcoming" ? "Booking confirmed" : b.status === "Completed" ? "Session completed" : "Booking cancelled"} — ${b.stationName || b.stationId?.name || "Station"}`,
-          sub: `${b.date} · ₹${b.totalCost}`,
-        }));
-        setRecentBookings(items);
-      }
-    });
-  }, [currentUser]);
-
   // ── Handlers ──────────────────────────────────────────────
   const handleLogin = async (user) => {
     setCurrentUser(user);
+    rememberSession(user);
     localStorage.setItem("cw_token", getToken());
-    if (user.role === "Admin") {
-      const res = await api.get("/analytics");
-      if (res.ok) setAnimTotals(res.data.totals);
-    }
-    setShowAnim(true);
+    setShowAnim(true);                                   // show the welcome straight away…
+    if (user.role === "Admin") api.get("/analytics").then(res => { if (res.ok) setAnimTotals(res.data.totals); });   // …numbers fill in when ready
   };
 
   const handleAnimDone = () => {
@@ -242,14 +223,38 @@ function AppRoutes() {
   // refresh, and every navigation) means "Get Directions", the one-active-
   // booking rule and Cancel keep working after a refresh, a new login, or a
   // booking that was completed/expired/checked-in elsewhere.
+  const activeBookingRef = useRef(null);
+  useEffect(() => { activeBookingRef.current = activeBooking; }, [activeBooking]);
+
   const refreshActiveBooking = useCallback(async () => {
     if (currentUserRef.current?.role !== "User") return;
     const res = await api.get("/bookings");
-    if (res.ok) setActiveBooking((res.data.bookings || []).find(b => b.status === "Upcoming") || null);
+    if (!res.ok) return;
+    const list = res.data.bookings || [];
+    const next = list.find(b => b.status === "Upcoming") || null;
+
+    // The session the rider had open just ended somewhere else (the station finished it, it expired...):
+    // tell them right away, on whatever page they are on, instead of waiting for a manual refresh.
+    const prev = activeBookingRef.current;
+    if (prev && (!next || next._id !== prev._id)) {
+      const final = list.find(b => b._id === prev._id);
+      const where = final?.stationName || final?.stationId?.name || "the station";
+      if (final?.status === "Completed") toast.success(`Charging complete at ${where}. Thank you!`, { duration: 7000, icon: "✅" });
+      else if (final?.status === "Cancelled") toast(`Your booking at ${where} was cancelled.`, { icon: "ℹ️", duration: 6000 });
+      else if (final?.status === "NoShow") toast(`Your booking at ${where} was released because you didn't arrive in time.`, { icon: "⏱️", duration: 7000 });
+    }
+    setActiveBooking(next);
+    // Notification bell: the same list, no second request.
+    setRecentBookings(list.slice(0, 5).map(b => ({
+      title: `${b.status === "Upcoming" ? "Booking confirmed" : b.status === "Completed" ? "Session completed" : "Booking cancelled"} — ${b.stationName || b.stationId?.name || "Station"}`,
+      sub: `${b.date} · ₹${b.totalCost}`,
+    })));
   }, []);
+
+  // Load once per sign-in. (It used to re-download every booking on EVERY page change.)
   useEffect(() => {
     if (currentUser?.role === "User") refreshActiveBooking();
-  }, [currentUser?._id, location.pathname, refreshActiveBooking]);
+  }, [currentUser?._id, refreshActiveBooking]);
 
   // Any screen can announce "a booking changed" (e.g. a rider paid from My Bookings).
   useEffect(() => {
@@ -257,6 +262,40 @@ function AppRoutes() {
     window.addEventListener("cw-bookings-changed", onChanged);
     return () => window.removeEventListener("cw-bookings-changed", onChanged);
   }, [refreshActiveBooking]);
+
+  // ── Live updates ─────────────────────────────────────────────────────────
+  // Ask the server a tiny "did anything change?" question every few seconds (faster while a session is
+  // running, paused while the tab is hidden, instant when you come back to it). When the answer changes,
+  // announce it, and every open page (dashboard, bookings, manager view) reloads itself.
+  useEffect(() => {
+    if (!currentUser?._id) return;
+    let timer = null, sig = null, stopped = false, busy = false;
+    const delay = () => {
+      const a = activeBookingRef.current;
+      if (a && (a.checkedIn || a.chargingStartedAt)) return 4000;       // charging right now
+      return currentUser.role === "User" ? 12000 : 20000;
+    };
+    const schedule = () => { if (!stopped) timer = setTimeout(tick, delay()); };
+    const tick = async () => {
+      clearTimeout(timer);
+      if (stopped) return;
+      if (document.hidden || busy) return schedule();
+      busy = true;
+      const r = await api.get("/bookings/pulse");
+      busy = false;
+      if (r.ok) {
+        if (sig !== null && r.data.sig !== sig) window.dispatchEvent(new Event("cw-bookings-changed"));
+        sig = r.data.sig;
+      }
+      schedule();
+    };
+    const wake = () => { if (!document.hidden) tick(); };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", wake);
+    tick();
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", wake); window.removeEventListener("focus", wake); window.removeEventListener("online", wake); };
+  }, [currentUser?._id, currentUser?.role]);
 
   const handleUserUpdate = (updatedUser) => setCurrentUser(updatedUser);
   const handleConfirmBooking = (booking) => setActiveBooking(booking);
@@ -312,7 +351,7 @@ function AppRoutes() {
   if (showAnim) return <WelcomeAnimation user={currentUser} totals={animTotals} onComplete={handleAnimDone} />;
 
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><Spinner text="Loading..." /></div>}>
+    <Suspense fallback={<WelcomeLoader compact />}>
     <Routes>
       <Route path="/pricing" element={<Pricing />} />
       <Route path="/plans" element={protectedPage(<ManagerPlans />, ["Station Manager"])} />

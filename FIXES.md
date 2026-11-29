@@ -51,3 +51,25 @@
 - Admin: GMV, ChargeWay revenue, active/new drivers, partner pipeline funnel, station network, demand heatmap, top stations,
   owed to/by partners, refunds to action, email failures, and "needs attention" shortcuts.
 - The old rider stat cards/charts on the dashboard are replaced by the new rider dashboard.
+
+---
+# Round 3: speed, live updates, welcome screens, icons
+
+## Live updates (no more manual refresh)
+- Root cause: the rider's screen counted to 100%, but the booking stayed "Upcoming" on the server (charger still "Charging")
+  until someone pressed End or a manager completed it. Now the SERVER completes a session when its booked duration has elapsed
+  (invoice, cash recorded, charger freed, notification), checked every minute and on every live-update poll
+  (Backend/routes/bookings.js completeFinishedSessions). Atomic, so it can never complete twice.
+- The app polls a tiny /bookings/pulse (every 4 s while charging, 12-20 s otherwise, paused when the tab is hidden, instant on focus);
+  dashboard, My Bookings, manager pages AND the new analytics panels refresh themselves when it changes.
+- Analytics panels also refresh on tab focus and every 60 s.
+
+## Speed
+- Admin login no longer waits for analytics before showing the welcome screen.
+- Station list shared 6 s cache, throttled reservation sweep, gzip compression, smaller bundles/images (earlier rounds).
+- The biggest remaining delay is Render's FREE plan sleeping after ~15 min idle (30-60 s to wake). Fix for free:
+  create a monitor at uptimerobot.com (or cron-job.org) that opens https://<your-app>.onrender.com/api/health every 5 minutes.
+
+## Welcome screens + icons
+- Role-themed welcome loader (Driver / Station partner / Admin) with a greeting by name, rotating status lines and a spinner wheel,
+  shown at start-up and while pages load. Expanded icon set (truck, bus, fleet, route, mail, inbox, agreement, audit, ...).

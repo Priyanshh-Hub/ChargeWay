@@ -99,6 +99,13 @@ const BookingsPage = ({ user }) => {
   const [confirmCancel,setConfirmCancel]= useState(null);
   const [myReviews,    setMyReviews]    = useState({});
 
+  useEffect(() => {
+    const onChanged = () => load();
+    window.addEventListener('cw-bookings-changed', onChanged);
+    return () => window.removeEventListener('cw-bookings-changed', onChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const load = async () => {
     const res = await api.get("/bookings");
     if (res.ok) {

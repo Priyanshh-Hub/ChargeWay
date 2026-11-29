@@ -95,6 +95,8 @@ app.use(helmet ? helmet({
   crossOriginEmbedderPolicy: false,
   crossOriginResourcePolicy: { policy: "cross-origin" },
 }) : (req, res, next) => next());
+// gzip/brotli-style compression: JSON lists (stations, bookings, insights) shrink ~5-10x.
+app.use(require("compression")({ threshold: 1024 }));
 app.use(cookieParser());
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/api/health" } }));
 // The webhook signature is computed over the EXACT bytes Razorpay sent, so
@@ -186,7 +188,9 @@ let sweepTimer = null;
 function startReservationSweep() {
   if (sweepTimer) return;
   const { releaseExpiredReservations } = require("./utils/bookingExpiry");
-  sweepTimer = setInterval(() => { releaseExpiredReservations().catch(() => {}); }, 60 * 1000);
+  const completeFinished = () => require("./routes/bookings").completeFinishedSessions().catch(() => {});
+  sweepTimer = setInterval(() => { releaseExpiredReservations().catch(() => {}); completeFinished(); }, 60 * 1000);
   sweepTimer.unref?.();
   releaseExpiredReservations().catch(() => {});
+  completeFinished();
 }

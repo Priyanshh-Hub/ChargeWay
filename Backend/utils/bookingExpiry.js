@@ -153,4 +153,13 @@ async function releaseExpiredReservations() {
   }
 }
 
-module.exports = { releaseExpiredReservations, notifyNextInWaitlist, NO_SHOW_GRACE_MINUTES };
+// Read routes (station list etc.) used to AWAIT the full sweep on every request, including a Razorpay lookup
+// per abandoned booking. Now they just nudge it: it runs in the background, at most once per interval.
+let lastSweep = 0, sweeping = false;
+function nudgeExpiredReservations(minIntervalMs = 20000) {
+  if (sweeping || Date.now() - lastSweep < minIntervalMs) return;
+  sweeping = true; lastSweep = Date.now();
+  releaseExpiredReservations().catch(() => {}).finally(() => { sweeping = false; });
+}
+
+module.exports = { releaseExpiredReservations, nudgeExpiredReservations, notifyNextInWaitlist, NO_SHOW_GRACE_MINUTES };
