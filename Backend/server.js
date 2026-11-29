@@ -119,12 +119,15 @@ app.use("/api", (req, res, next) => {
 });
 
 // ── Mount Routes ─────────────────────────────────────────────
+app.use("/api/auth",      require("./routes/emailOtp"));   // send-otp / verify-otp (before authRoutes)
 app.use("/api/auth",      authRoutes);
+app.use("/api/mail",      require("./routes/mail"));
 app.use("/api/user",      userRoutes);
 app.use("/api/users",     userRoutes);
 app.use("/api/stations",  stationRoutes);
 app.use("/api/bookings",  bookingRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use("/api/insights",  require("./routes/insights"));
 app.use("/api/report",    reportRoutes);
 app.use("/api/reviews",   reviewRoutes);
 app.use("/api/payments",  paymentRoutes);
@@ -169,8 +172,21 @@ async function connectWithRetry() {
     await connectDB();
     await require("./utils/ensureAdmin").ensureAdmin();
     require("./utils/settlementRunner").startSettlementScheduler();
+    startReservationSweep();
   } catch (err) {
     logger.error("MongoDB not reachable yet — retrying in 15s. Check MONGO_URI (Render → Environment) and Atlas → Network Access (allow 0.0.0.0/0).");
     setTimeout(connectWithRetry, 15000);
   }
+}
+
+// Release expired reservations / no-shows every minute, not only when somebody
+// happens to browse stations. (On a sleeping free-tier host the timer pauses too,
+// but the lazy release in routes/bookings.js still runs on the first request.)
+let sweepTimer = null;
+function startReservationSweep() {
+  if (sweepTimer) return;
+  const { releaseExpiredReservations } = require("./utils/bookingExpiry");
+  sweepTimer = setInterval(() => { releaseExpiredReservations().catch(() => {}); }, 60 * 1000);
+  sweepTimer.unref?.();
+  releaseExpiredReservations().catch(() => {});
 }

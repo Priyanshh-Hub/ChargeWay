@@ -8,7 +8,7 @@ import Logo from '../ui/Logo';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import GoogleAuthButton from './GoogleAuthButton';
 import ConnectorGraphic from '../ui/ConnectorGraphic';
-import loginHero from '../../../Reference4.png';
+import loginHero from '../../assets/Reference4.webp';
 
 const REMEMBER_EMAIL_KEY = "cw_remember_email";
 

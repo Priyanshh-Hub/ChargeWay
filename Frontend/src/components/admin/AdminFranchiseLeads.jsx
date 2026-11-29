@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { api } from '../../api/api';
 import { GlassCard, Badge, Btn, Spinner, EmptyState } from '../ui/index';
 import Icon from '../ui/Icon';
+import { useEmailComposer, emailToast } from './EmailComposer';
 import { useNavigate } from 'react-router-dom';
 import { BUSINESS_MODELS } from '../../config/businessModels';
 import ConvertLeadModal from './ConvertLeadModal';
@@ -46,10 +47,16 @@ const AdminFranchiseLeads = () => {
 
   useEffect(() => { load(); }, []);
 
+  const compose = useEmailComposer();
   const updateStatus = async (lead, status) => {
+    if (status === lead.status) return;
+    // Show the friendly draft first: send as-is, edit it, or move the stage without emailing.
+    const choice = await compose({ event: "lead.stage", refId: lead._id, stage: status, title: `Move ${lead.name} to "${status}"`, confirmLabel: "Move & send email" });
+    if (!choice) return;
     setUpdating(lead._id);
-    const res = await api.put(`/franchise-leads/${lead._id}/status`, { status });
+    const res = await api.put(`/franchise-leads/${lead._id}/status`, { status, email: choice.email });
     if (res.ok) {
+      emailToast(res.data.email);
       setLeads(prev => prev.map(l => l._id === lead._id ? res.data.lead : l));
       if (selected?._id === lead._id) setSelected(res.data.lead);
       toast.success(`Marked as ${status}`);

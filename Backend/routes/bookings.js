@@ -1,5 +1,7 @@
 const express = require("express");
 const Booking = require("../models/Booking");
+const User = require("../models/User");
+const { canCharge, vehicleClassFor, maxSessionKwh, isHeavy } = require("../utils/vehicleClasses");
 const Station = require("../models/Station");
 const { verifyToken, requireRole } = require("../middleware/auth");
 const { createNotification } = require("../utils/notify");
@@ -118,13 +120,22 @@ router.post("/", verifyToken, bookingLimiter, async (req, res) => {
     // claim any totalCost it liked, and that number is what Razorpay would
     // later be told to charge (see routes/payments.js create-order, which
     // uses booking.totalCost as the amount).
+    // The rider's vehicle class comes from THEIR saved vehicle, never from the request body.
+    const rider = await User.findById(req.user.id).select("cars");
+    const vClass = vehicleClassFor(rider, req.body.vehicleNumber);
+    const fit = canCharge(charger, vClass);
+    if (!fit.ok) return res.status(400).json({ error: fit.reason, code: "VEHICLE_CLASS_MISMATCH" });
+    const capKwh = maxSessionKwh(vClass);
     const energyKwh = Number(req.body.energyKwh);
-    if (!Number.isFinite(energyKwh) || energyKwh <= 0 || energyKwh > 200) {
-      return res.status(400).json({ error: "Energy requested must be a realistic amount between 0 and 200 kWh." });
+    if (!Number.isFinite(energyKwh) || energyKwh <= 0 || energyKwh > capKwh) {
+      return res.status(400).json({ error: `Energy requested must be a realistic amount between 0 and ${capKwh} kWh.` });
     }
 
     const cfg = await getConfig();
-    const ctx = getPricingContext(station, req.body.timeSlot, paymentMethod, cfg);
+    // Buses/trucks can have their own ₹/kWh rate (station.price_per_kwh_heavy); 0 = same as cars.
+    const priced = (isHeavy(vClass) && station.price_per_kwh_heavy > 0)
+      ? { ...station.toObject(), price_per_kwh: station.price_per_kwh_heavy } : station;
+    const ctx = getPricingContext(priced, req.body.timeSlot, paymentMethod, cfg);
     const costPerKwh = ctx.pricePerKwh;
     const platformFee = ctx.platformFee;
     // getPricingContext returns the UPI discount as a per-kWh rate (scaled
@@ -301,7 +312,7 @@ router.put("/:id/cancel", verifyToken, async (req, res) => {
     if (booking.paymentStatus === "paid") {
       const r = await refundBookingPayment({ booking, amount: booking.totalCost, userId: req.user.id, note: `Refund for cancelled booking at ${booking.stationName || "station"}` });
       if (r.issued) { booking.paymentStatus = "refunded"; refundIssued = true; }
-      else if (r.reason === "razorpay_error") booking.refundDue = r.amount;   // support follows this up
+      else if (r.reason !== "below_minimum") booking.refundDue = r.amount;   // razorpay_error OR no online payment found: support follows this up
     }
 
     await booking.save();

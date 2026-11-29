@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api, setToken } from '../../api/api';
 import { NAME_REGEX, INDIAN_MOBILE_REGEX, EMAIL_REGEX } from '../../constants/validation';
-import { isPasswordAcceptable } from '../../utils/passwordStrength';
+import { isPasswordAcceptable, passwordProblem } from '../../utils/passwordStrength';
 import { GlassCard, InputField, PasswordInput, Checkbox, Btn, Alert, Modal } from '../ui/index';
 import Icon from '../ui/Icon';
 import Logo from '../ui/Logo';
@@ -44,6 +44,44 @@ const Register = ({ onLogin, onNavigate }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countdown, registeredUser]);
   const [devVerifyUrl, setDevVerifyUrl] = useState("");
+
+  // ── Email verification by 6-digit code (before the account is created) ──
+  const [otp, setOtp] = useState({ open: false, code: "", loading: false, sending: false, error: "", info: "", cooldown: 0, devOtp: "", undeliverable: false });
+  const emailProof = useRef({ email: "", proof: "" });
+  useEffect(() => {
+    if (!otp.open || otp.cooldown <= 0) return;
+    const id = setTimeout(() => setOtp(o => ({ ...o, cooldown: Math.max(0, o.cooldown - 1) })), 1000);
+    return () => clearTimeout(id);
+  }, [otp.open, otp.cooldown]);
+
+  const sendOtp = async () => {
+    setOtp(o => ({ ...o, sending: true, error: "", info: "" }));
+    const res = await api.post("/auth/send-otp", { email: personal.email.trim(), name: personal.name });
+    if (res.ok) {
+      setOtp(o => ({ ...o, open: true, sending: false, code: "", cooldown: res.data.resendAfterSec || 45, devOtp: res.data.devOtp || "",
+        undeliverable: res.data.sent === false || res.data.reachesInbox === false,
+        info: res.data.sent === false ? (res.data.warning || "We couldn't send the email. Please try again.") : `We sent a 6-digit code to ${personal.email.trim()}. It's valid for 10 minutes.` }));
+    } else if (res.code === "EMAIL_EXISTS") {
+      setOtp(o => ({ ...o, open: false, sending: false }));
+      setStep(1); setErrors(e => ({ ...e, email: "This email is already registered. Try signing in instead." }));
+      setGeneralError("An account with this email already exists.");
+    } else {
+      setOtp(o => ({ ...o, open: true, sending: false, error: res.error || "Couldn't send the code. Please try again.", cooldown: res.retryAfterSec || 0 }));
+    }
+  };
+
+  const verifyOtp = async () => {
+    if (!/^\d{6}$/.test(otp.code)) { setOtp(o => ({ ...o, error: "Enter the 6-digit code." })); return; }
+    setOtp(o => ({ ...o, loading: true, error: "" }));
+    const res = await api.post("/auth/verify-otp", { email: personal.email.trim(), otp: otp.code });
+    if (res.ok) {
+      emailProof.current = { email: personal.email.trim().toLowerCase(), proof: res.data.proof };
+      setOtp(o => ({ ...o, open: false, loading: false }));
+      handleFinalSubmit(true);
+    } else {
+      setOtp(o => ({ ...o, loading: false, error: res.error || "That code didn't work. Please try again." }));
+    }
+  };
   // Shown to a prospective partner before they apply — "where is the
   // discussion of how much ChargeWay charges" was a fair question; this
   // answers it up front instead of leaving it undisclosed until later.
@@ -79,7 +117,7 @@ const Register = ({ onLogin, onNavigate }) => {
       e.phone = !personal.phone.trim() ? "Phone number is required" : !INDIAN_MOBILE_REGEX.test(personal.phone) ? "Valid 10-digit Indian number" : undefined;
     }
     if (field === "password") {
-      e.password = !isPasswordAcceptable(personal.password) ? "Minimum 8 characters" : undefined;
+      e.password = passwordProblem(personal.password) || undefined;
     }
     if (field === "confirmPassword") {
       e.confirmPassword = personal.password !== personal.confirmPassword ? "Passwords do not match" : undefined;
@@ -95,7 +133,7 @@ const Register = ({ onLogin, onNavigate }) => {
     else if (!EMAIL_REGEX.test(personal.email))                    e.email           = "Invalid email address";
     if (!personal.phone.trim())                                    e.phone           = "Phone number is required";
     else if (!INDIAN_MOBILE_REGEX.test(personal.phone))            e.phone           = "Valid 10-digit Indian number";
-    if (!isPasswordAcceptable(personal.password))                  e.password        = "Minimum 8 characters";
+    if (!isPasswordAcceptable(personal.password))                  e.password        = passwordProblem(personal.password);
     if (personal.password !== personal.confirmPassword)            e.confirmPassword = "Passwords do not match";
     if (!personal.acceptedTerms)                                   e.acceptedTerms   = "You must accept the Terms & Conditions to continue";
     setErrors(e);
@@ -140,11 +178,13 @@ const Register = ({ onLogin, onNavigate }) => {
   const removeCharger = (i)          => setStationDetails(p => ({ ...p, chargers: p.chargers.filter((_, idx) => idx !== i) }));
   const updateCharger = (i, k, v)   => setStationDetails(p => ({ ...p, chargers: p.chargers.map((c, idx) => idx === i ? { ...c, [k]: v } : c) }));
 
-  const handleFinalSubmit = async () => {
-    if (role === "Station Manager") {
+  const handleFinalSubmit = async (skipChecks = false) => {
+    if (role === "Station Manager" && skipChecks !== true) {
       if (!validateStep3()) return;
       if (!personal.acceptedTerms) { setErrors(e => ({ ...e, acceptedTerms: "You must accept the Terms & Conditions" })); return; }
     }
+    // The email must be proven first: ask for the code, then come back here with the proof.
+    if (emailProof.current.email !== personal.email.trim().toLowerCase()) { await sendOtp(); return; }
     setLoading(true); setGeneralError("");
 
     // Specs only — the server builds the individual guns (ids, unit numbers, Gun A/B).
@@ -154,7 +194,7 @@ const Register = ({ onLogin, onNavigate }) => {
 
     const payload = {
       name: personal.name, email: personal.email, phone: personal.phone,
-      password: personal.password, role,
+      password: personal.password, role, emailProof: emailProof.current.proof,
       ...(role === "Station Manager" && {
         stationName: stationInfo.stationName, stationAddress: stationInfo.stationAddress,
         businessName: stationInfo.businessName, businessType: stationInfo.businessType,
@@ -174,6 +214,9 @@ const Register = ({ onLogin, onNavigate }) => {
       setStep(1);
       setErrors(e => ({ ...e, email: "This email is already registered. Try signing in instead." }));
       setGeneralError("An account with this email already exists.");
+    } else if (res.code === "EMAIL_NOT_VERIFIED") {
+      emailProof.current = { email: "", proof: "" };       // proof expired: ask again
+      await sendOtp();
     } else {
       setGeneralError(res.error || "Registration failed. Please try again.");
     }
@@ -286,7 +329,8 @@ const Register = ({ onLogin, onNavigate }) => {
                 <PasswordInput
                   label="Password" value={personal.password}
                   onChange={e => { fp("password")(e); }}
-                  error={errors.password} placeholder="Minimum 8 characters, letters + numbers"
+                  onBlur={() => validateField("password")}
+                  error={errors.password} placeholder="8+ characters with upper & lowercase letters"
                   showStrength showRules required
                 />
                 <PasswordInput
@@ -513,6 +557,38 @@ const Register = ({ onLogin, onNavigate }) => {
         </div>
         <Btn onClick={() => setTermsOpen(false)} className="w-full mt-5">Close</Btn>
       </Modal>
+
+      {/* Email verification code */}
+      {otp.open && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.7)" }} role="dialog" aria-modal="true" aria-label="Verify your email">
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-sm rounded-2xl p-6 border" style={{ background: "rgba(9,16,13,0.98)", borderColor: "rgba(255,255,255,0.1)" }}>
+            <h3 className="text-lg font-bold text-white mb-1">Verify your email</h3>
+            <p className="text-sm text-slate-400 mb-4">{otp.info}</p>
+            {otp.undeliverable && (
+              <div className="text-xs text-amber-300 rounded-lg p-3 mb-3" style={{ background: "rgba(245,158,11,0.1)" }}>
+                Email delivery isn't fully set up on this site yet, so the code may not reach your inbox. Please contact support if it doesn't arrive.
+              </div>
+            )}
+            {otp.devOtp && <p className="text-xs text-slate-500 mb-3">Dev mode code: <span className="font-mono text-green-400">{otp.devOtp}</span></p>}
+            <input
+              inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
+              value={otp.code} onChange={e => setOtp(o => ({ ...o, code: e.target.value.replace(/\D/g, "").slice(0, 6), error: "" }))}
+              onKeyDown={e => { if (e.key === "Enter") verifyOtp(); }}
+              placeholder="······" aria-label="6-digit code"
+              className="w-full text-center text-2xl tracking-[0.5em] font-bold rounded-xl py-3 text-white outline-none border"
+              style={{ background: "rgba(255,255,255,0.05)", borderColor: otp.error ? "rgba(248,113,113,0.6)" : "rgba(255,255,255,0.12)" }} />
+            {otp.error && <p className="text-red-400 text-xs mt-2" role="alert">{otp.error}</p>}
+            <Btn onClick={verifyOtp} loading={otp.loading} disabled={otp.code.length !== 6} className="w-full mt-4">Verify &amp; create account</Btn>
+            <div className="flex items-center justify-between mt-3 text-xs">
+              <button type="button" className="text-slate-400 hover:text-white" onClick={() => setOtp(o => ({ ...o, open: false }))}>Change email</button>
+              <button type="button" disabled={otp.cooldown > 0 || otp.sending} onClick={sendOtp}
+                className={otp.cooldown > 0 || otp.sending ? "text-slate-600" : "text-[#22E07A] hover:underline"}>
+                {otp.sending ? "Sending…" : otp.cooldown > 0 ? `Resend code in ${otp.cooldown}s` : "Resend code"}
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 };

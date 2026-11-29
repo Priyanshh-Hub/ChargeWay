@@ -3,6 +3,7 @@ const FranchiseLead = require("../models/FranchiseLead");
 const User = require("../models/User");
 const { verifyToken, requireRole } = require("../middleware/auth");
 const { createNotification } = require("../utils/notify");
+const { notifyByAdminChoice, autoMail } = require("../utils/adminMail");
 const { franchiseLeadLimiter } = require("../middleware/rateLimiter");
 const mongoose = require("mongoose");
 const { LEAD_STAGES } = require("../models/FranchiseLead");
@@ -80,6 +81,9 @@ router.post("/", franchiseLeadLimiter, async (req, res) => {
         `New ${lead.interest === "siteHost" ? "site host" : lead.interest === "managed" ? "managed-charging" : lead.interest} enquiry from ${lead.name} (${lead.city || "location not given"}).`));
     }).catch(() => {});
 
+    // Courtesy receipt to the person who enquired (non-blocking).
+    autoMail({ event: "lead.received", to: lead.email, ctx: { name: lead.name, city: lead.city, interest: lead.interest }, related: { type: "FranchiseLead", id: lead._id } });
+
     res.status(201).json({ message: "Thanks — we've got your details and will reach out as this expands." });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -123,9 +127,18 @@ router.put("/:id/status", verifyToken, requireRole("Admin"), async (req, res) =>
     if (!LEAD_STAGES.includes(req.body.status)) {
       return res.status(400).json({ error: "Invalid status." });
     }
+    const before = await FranchiseLead.findById(req.params.id).select("status");
+    if (!before) return res.status(404).json({ error: "Lead not found" });
     const lead = await FranchiseLead.findByIdAndUpdate(req.params.id, { status: req.body.status }, { new: true });
-    if (!lead) return res.status(404).json({ error: "Lead not found" });
-    res.json({ lead });
+    // Tell the enquirer their enquiry moved (admin may edit or skip the draft in the UI).
+    let email = { sent: false, skipped: true, reason: "unchanged" };
+    if (before.status !== req.body.status) {
+      const station = lead.stationId ? await require("../models/Station").findById(lead.stationId).select("name").lean() : null;
+      email = await notifyByAdminChoice({ actor: req.user, event: "lead.stage", to: lead.email, choice: req.body.email,
+        ctx: { name: lead.name, city: lead.city, interest: lead.interest, stage: lead.status, stationName: station?.name, reason: req.body.reason },
+        related: { type: "FranchiseLead", id: lead._id } });
+    }
+    res.json({ lead, email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

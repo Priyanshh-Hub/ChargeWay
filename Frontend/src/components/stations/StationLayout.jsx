@@ -9,6 +9,7 @@ import BookingModal from './BookingModal';
 import { StarRating, ReviewCard, navigateToStation } from './ReviewParts';
 
 import { modelOf, customerLabelFor } from '../../config/businessModels';
+import { canCharge, classOf, isHeavyBay } from '../../config/vehicleClasses';
 import { bookingChargerLabel, portLabel, groupUnits, countAvailable, countUnits } from '../../utils/chargers';
 // Photo gallery — a large hero image with a thumbnail strip for the rest.
 const StationGallery = ({ images, name }) => {
@@ -375,11 +376,13 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
               <div className="text-center mb-2.5">
                 <p className="font-black text-white text-sm">Charger {unit.unit}</p>
                 <p className="text-[11px] text-slate-400">{unit.power}kW · {unit.type}{unit.connectorType ? ` · ${unit.connectorType}` : ""}</p>
+                {unit.ports.some(isHeavyBay) && <p className="text-[10px] text-amber-300 mt-0.5">🚌 Bus / truck bay</p>}
               </div>
               <div className="flex gap-2.5 justify-center">
                 {unit.ports.map(charger => {
                   const cfg     = statusCfg[charger.status] || statusCfg.Maintenance;
-                  const canBook = charger.status === "Available" && !activeBooking && !isOffline;
+                  const fit     = canCharge(charger, classOf(user?.car));       // cars can't take heavy bays and vice-versa
+                  const canBook = charger.status === "Available" && !activeBooking && !isOffline && fit.ok;
                   // Which gun frees up, and roughly when — from this station's own
                   // real average session length (estimated, basis shown on hover).
                   const forecast = station.chargerForecasts?.find(f => f.chargerId === charger.id);
@@ -388,6 +391,7 @@ const StationLayout = ({ stationId, onBack, user, onConfirmBooking, activeBookin
                     <motion.button type="button" key={charger.id} whileHover={canBook ? { scale: 1.05 } : {}}
                       disabled={!canBook} onClick={() => canBook && setSelectedCharger(charger)}
                       aria-label={`${portLabel(charger)}, ${isOffline ? "offline" : charger.status}${canBook ? ", tap to book" : ""}`}
+                      title={!fit.ok ? fit.reason : undefined}
                       className="w-24 h-32 rounded-xl flex flex-col items-center justify-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22E07A]"
                       style={{ background: isOffline ? "rgba(255,255,255,0.02)" : cfg.bg, border: `2px solid ${isOffline ? "rgba(255,255,255,0.06)" : cfg.border}`, cursor: canBook ? "pointer" : "not-allowed", opacity: isOffline ? 0.5 : 1 }}>
                       <Icon name="bolt" className="w-5 h-5" style={{ color: isOffline ? "#475569" : cfg.text }} />

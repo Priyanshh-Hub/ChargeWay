@@ -23,9 +23,15 @@ function parseSlotDateTime(dateStr, slot) {
   const isPM = /PM/i.test(m[3]);
   if (isPM && h !== 12) h += 12;
   if (!isPM && h === 12) h = 0;
-  const d = new Date(`${dateStr}T00:00:00`);
+  // Slots are India Standard Time (the frontend builds them in IST, see
+  // Frontend/src/utils/slots.js). Parse them as IST explicitly: the old code used
+  // the SERVER's local zone, which is UTC on Render/Railway/etc., so every slot
+  // was read 5h30m late and no-shows / expired reservations were released
+  // hours after they should have been.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr))) return null;
+  const hh = String(h).padStart(2, "0"), mm = String(minute).padStart(2, "0");
+  const d = new Date(`${dateStr}T${hh}:${mm}:00+05:30`);
   if (isNaN(d.getTime())) return null;
-  d.setHours(h, minute, 0, 0);
   return d;
 }
 

@@ -9,7 +9,10 @@ const ChargerSchema = new mongoose.Schema({
   unit:          { type: Number },                       // physical charger number this gun belongs to
   gun:           { type: String, enum: ["A", "B"] },     // which gun on that charger
   gunsInUnit:    { type: Number, min: 1, max: 2 },       // how many guns that charger has
-  connectorType: { type: String },                       // CCS2 | Type2 | CHAdeMO | GB/T
+  connectorType: { type: String },                       // CCS2 | Type2 | CHAdeMO | GB/T | MCS
+  // Which vehicle classes this gun serves (car | van | bus | truck). Empty = legacy (car + van).
+  vehicleClasses: { type: [String], default: undefined },
+  bayType:        { type: String, enum: ["standard", "heavy"], default: "standard" },
 });
 
 const PeakPricingSchema = new mongoose.Schema({
@@ -46,6 +49,8 @@ const StationSchema = new mongoose.Schema({
   status:        { type: String, enum: ["Online", "Offline"], default: "Online", index: true },
   chargers:      [ChargerSchema],
   price_per_kwh: { type: Number, default: 18 },
+  price_per_kwh_heavy: { type: Number, default: 0 },    // optional separate ₹/kWh for buses & trucks (0 = same as cars)
+  heavyAccess:   { type: mongoose.Schema.Types.Mixed, default: undefined },   // { driveThrough, overnightParking, bayLengthM, maxHeightM }
   // "Owned" = ChargeWay-run stations, full platform pricing rules apply.
   // "Partner" = third-party chargers listed on the platform — the base
   // rate is still theirs, but the platform fee is uniform either way

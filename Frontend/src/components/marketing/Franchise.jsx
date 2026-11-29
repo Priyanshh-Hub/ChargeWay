@@ -10,10 +10,10 @@ import PartnerInquiryForm from './PartnerInquiryForm';
 import { MarketingNav, MarketingFooter } from './MarketingChrome';
 import { Wrap, Reveal, Photo, PageHero, SectionTitle, Faq, BetaNote, SupportBlock, GREEN } from './Shared';
 import { FRANCHISE_FORMATS, FRANCHISE_FAQ } from '../../config/siteConfig';
-import imgFlag from '../../../Reference5.png';
-import imgRow from '../../../Reference2.png';
-import imgUnit from '../../../Background2.png';
-import imgHero from '../../../Background.png';
+import imgFlag from '../../assets/Reference5.webp';
+import imgRow from '../../assets/Reference2.webp';
+import imgUnit from '../../assets/Background2.webp';
+import imgHero from '../../assets/Background.webp';
 
 const AUDIENCE = [
   ["Landowners", "Turn parking or spare land into a charging stop."],

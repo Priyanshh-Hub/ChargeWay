@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../api/api';
 import { GlassCard, Badge, Btn, Spinner } from '../ui/index';
 import Icon from '../ui/Icon';
+import { useEmailComposer, emailToast } from './EmailComposer';
 
 const AdminUsers = () => {
   const [users,      setUsers]      = useState([]);
@@ -60,7 +61,8 @@ const AdminUsers = () => {
   const runBulkSuspend = async () => {
     setBulkBusy(true);
     const ids = [...checked];
-    await Promise.all(ids.map(id => api.put(`/users/${id}/suspend`, {})));
+    // Bulk changes never send unreviewed emails; suspend/restore one by one to write each person a message.
+    await Promise.all(ids.map(id => api.put(`/users/${id}/suspend`, { email: { send: false } })));
     await load();
     setChecked(new Set());
     setBulkConfirm(null);
@@ -95,10 +97,15 @@ const AdminUsers = () => {
     setDeleting(false);
   };
 
+  const compose = useEmailComposer();
   const handleSuspend = async (u) => {
+    const pausing = u.isActive !== false;
+    const choice = await compose({ event: pausing ? "user.suspended" : "user.restored", refId: u._id, title: pausing ? `Pause ${u.name}'s account` : `Restore ${u.name}'s account`, confirmLabel: pausing ? "Pause & send email" : "Restore & send email" });
+    if (!choice) return;
     setSuspending(u._id);
-    const res = await api.put(`/users/${u._id}/suspend`, {});
+    const res = await api.put(`/users/${u._id}/suspend`, { email: choice.email });
     if (res.ok) {
+      emailToast(res.data.email);
       setUsers(prev => prev.map(x => x._id === u._id ? { ...x, isActive: res.data.user.isActive } : x));
       if (selected?._id === u._id) setSelected(prev => ({ ...prev, isActive: res.data.user.isActive }));
     } else {

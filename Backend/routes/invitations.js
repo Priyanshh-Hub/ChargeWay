@@ -126,7 +126,7 @@ router.post("/accept", async (req, res) => {
   try {
     const { token, password } = req.body;
     if (!token || !password) return res.status(400).json({ error: "Token and a password are required." });
-    if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters." });
+    { const problem = require("../middleware/validate").passwordProblem(password); if (problem) return res.status(400).json({ error: problem }); }
 
     const user = await User.findOne({
       inviteTokenHash: hashToken(token),

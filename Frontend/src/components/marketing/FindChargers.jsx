@@ -49,7 +49,7 @@ const FindChargers = () => {
         {stations === null ? <div className="py-24"><Spinner text="Loading stations..." /></div> : (
           <div className="grid lg:grid-cols-12 gap-5">
             <div className="lg:col-span-7 order-1 lg:order-2 rounded-3xl overflow-hidden border border-white/10" style={{ height: "min(70vh, 640px)", minHeight: 360 }}>
-              <MapView stations={list} onSelectStation={go} />
+              <MapView stations={list} onSelectStation={go} height="100%" />
             </div>
             <div className="lg:col-span-5 order-2 lg:order-1 lg:max-h-[640px] lg:overflow-y-auto space-y-3 pr-1">
               <p className="text-xs text-slate-500">{list.length} station{list.length === 1 ? "" : "s"}</p>

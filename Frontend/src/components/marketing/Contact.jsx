@@ -6,7 +6,7 @@ import Icon from '../ui/Icon';
 import { MarketingNav, MarketingFooter } from './MarketingChrome';
 
 // Kept in /Frontend (sibling of src/, not inside it) — see Home.jsx / About.jsx.
-import contactHero from '../../../Reference3.png';
+import contactHero from '../../assets/Reference3.webp';
 
 const SUBJECTS = ["General question", "Booking or payment issue", "Partner / station application", "Bug report", "Something else"];
 

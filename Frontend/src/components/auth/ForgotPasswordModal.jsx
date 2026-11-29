@@ -1,3 +1,4 @@
+import { passwordProblem } from '../../utils/passwordStrength';
 import React, { useState, useEffect } from 'react';
 import { api } from '../../api/api';
 import { EMAIL_REGEX } from '../../constants/validation';
@@ -45,7 +46,7 @@ const ForgotPasswordModal = ({ open, onClose, initialEmail = "" }) => {
 
   const submitReset = async (e) => {
     e.preventDefault();
-    if (newPassword.length < 8) { setError("Password must be at least 8 characters."); return; }
+    { const problem = passwordProblem(newPassword); if (problem) { setError(problem); return; } }
     if (newPassword !== confirmPassword) { setError("Passwords do not match."); return; }
     setLoading(true); setError("");
     const res = await api.post("/auth/reset-password", { token, newPassword });

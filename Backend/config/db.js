@@ -5,7 +5,7 @@ const logger = require("../utils/logger");
 // hosts/tutorials use). On Render, set this in Dashboard -> Environment.
 const MONGO_URI = (
   process.env.MONGO_URI || process.env.MONGODB_URI || "mongodb://localhost:27017/chargeway"
-).trim();
+).trim().replace(/^["']+|["']+$/g, ""); // Render keeps quotes literally — strip them if pasted from a .env file
 
 // An Atlas URI with no database name in it (…mongodb.net or …mongodb.net/?opts)
 // silently stores everything in a database called "test". Force "chargeway"

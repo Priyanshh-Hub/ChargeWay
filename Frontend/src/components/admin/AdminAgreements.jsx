@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { api } from '../../api/api';
 import { GlassCard, Btn, Badge, Spinner, EmptyState, Modal } from '../ui/index';
 import { modelOf, getModel } from '../../config/businessModels';
+import { useEmailComposer, emailToast } from './EmailComposer';
 
 // Admin → Agreements. The commercial terms for each partner station:
 // who gets what share of energy revenue, the optional minimum guarantee, and
@@ -52,14 +53,21 @@ const AdminAgreements = () => {
     if (!res.ok) return setErr(res.error || "Couldn't save the agreement");
     toast.success("Draft saved. Activate it when the written agreement is signed."); setForm(null); load();
   };
+  const compose = useEmailComposer();
   const activate = async (a) => {
-    setBusy(true); const res = await api.put(`/agreements/${a._id}/activate`, {}); setBusy(false);
+    const choice = await compose({ event: "agreement.activated", refId: a._id, title: "Activate agreement", confirmLabel: "Activate & send email" });
+    if (!choice) return;
+    setBusy(true); const res = await api.put(`/agreements/${a._id}/activate`, { email: choice.email }); setBusy(false);
     if (!res.ok) return toast.error(res.error || "Couldn't activate");
+    emailToast(res.data?.email);
     toast.success("Agreement is now in force — new bookings use it."); load();
   };
   const terminate = async () => {
-    setBusy(true); const res = await api.put(`/agreements/${termFor._id}/terminate`, { reason }); setBusy(false);
+    const choice = await compose({ event: "agreement.terminated", refId: termFor._id, reason, title: "End agreement", confirmLabel: "End & send email" });
+    if (!choice) return;
+    setBusy(true); const res = await api.put(`/agreements/${termFor._id}/terminate`, { reason, email: choice.email }); setBusy(false);
     if (!res.ok) return toast.error(res.error || "Couldn't terminate");
+    emailToast(res.data?.email);
     toast.success("Agreement terminated. The station reverts to the default commission."); setTermFor(null); setReason(""); load();
   };
 

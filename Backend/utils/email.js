@@ -40,10 +40,11 @@ const appUrl = () => process.env.APP_URL || "http://localhost:5173";
 const fromAddress = () => process.env.EMAIL_FROM || "ChargeWay <no-reply@chargeway.app>";
 
 async function sendMail({ to, subject, html }) {
-  const client = getTransporter();
-  if (!client) return { sent: false, reason: "SMTP not configured" };
-  await client.sendMail({ from: fromAddress(), to, subject, html });
-  return { sent: true };
+  // Shared channel logic (SMTP -> Formspree fallback) lives in utils/mailer.js.
+  const { deliver } = require("./mailer");
+  const plain = String(html || "").replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "$2: $1").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const r = await deliver({ to, subject, text: plain, html, form: "updates", fields: { kind: "system" } });
+  return r.delivered && r.toRecipient ? { sent: true } : { sent: false, reason: r.error || "Email can't reach the recipient (no SMTP configured)" };
 }
 
 function baseTemplate(title, bodyHtml) {

@@ -1,5 +1,6 @@
 import toast from 'react-hot-toast';
 import React, { useState, useEffect } from 'react';
+import { useEmailComposer, emailToast } from './EmailComposer';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api, serverImg } from '../../api/api';
 import { GlassCard, Badge, Btn, Spinner } from '../ui/index';
@@ -87,10 +88,14 @@ const AdminStations = () => {
     setAppsLoading(false);
   };
 
+  const compose = useEmailComposer();
   const approveApplication = async (station) => {
+    const choice = await compose({ event: "station.approved", refId: station._id, title: `Approve "${station.name}"`, confirmLabel: "Approve & send email" });
+    if (!choice) return;
     setDecidingId(station._id);
-    const res = await api.put(`/stations/${station._id}/approve`);
+    const res = await api.put(`/stations/${station._id}/approve`, { email: choice.email });
     if (res.ok) {
+      emailToast(res.data.email);
       toast.success(`${station.name} is now live on ChargeWay.`);
       setApplications(prev => prev.filter(a => a._id !== station._id));
       setStations(prev => prev.map(s => s._id === station._id ? res.data.station : s));
@@ -102,9 +107,12 @@ const AdminStations = () => {
 
   const submitRejection = async () => {
     if (!rejectReason.trim()) { toast.error("A reason is required."); return; }
+    const choice = await compose({ event: "station.rejected", refId: rejectTarget._id, reason: rejectReason.trim(), title: `Reject "${rejectTarget.name}"`, confirmLabel: "Reject & send email" });
+    if (!choice) return;
     setDecidingId(rejectTarget._id);
-    const res = await api.put(`/stations/${rejectTarget._id}/reject`, { reason: rejectReason.trim() });
+    const res = await api.put(`/stations/${rejectTarget._id}/reject`, { reason: rejectReason.trim(), email: choice.email });
     if (res.ok) {
+      emailToast(res.data.email);
       toast.success(`${rejectTarget.name}'s application was rejected.`);
       setApplications(prev => prev.filter(a => a._id !== rejectTarget._id));
       setStations(prev => prev.map(s => s._id === rejectTarget._id ? res.data.station : s));

@@ -10,6 +10,7 @@
 // Keeping one array element per gun means every existing rule (atomic claim,
 // 15-minute expiry, PIN check-in, completion, waitlist, reliability) keeps
 // working per gun with no rewrite: `id` is still the unique bookable thing.
+const { normaliseClassSpec } = require("./vehicleClasses");
 const GUN_LETTERS = ["A", "B"];
 const MAX_GUNS = 2;
 // Chargers that existed before guns were modelled are treated as two-gun
@@ -50,9 +51,12 @@ function buildPorts(specs, existing = []) {
     const type = String(spec.type).trim();
     const power = Number(spec.power);
     const connectorType = spec.connectorType ? String(spec.connectorType).trim() : defaultConnector(type);
+    const cls = normaliseClassSpec(spec);                 // bus/truck bays need >= 60 kW
+    if (cls.error) return { error: cls.error };
     for (let u = 0; u < count; u++, unit++) {
       for (let g = 0; g < guns; g++) {
-        ports.push({ id: id++, unit, gun: GUN_LETTERS[g], gunsInUnit: guns, status: "Available", type, power, connectorType });
+        ports.push({ id: id++, unit, gun: GUN_LETTERS[g], gunsInUnit: guns, status: "Available", type, power, connectorType,
+          ...(cls.vehicleClasses ? { vehicleClasses: cls.vehicleClasses } : {}), bayType: cls.bayType });
       }
     }
   }

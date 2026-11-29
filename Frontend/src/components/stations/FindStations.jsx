@@ -5,6 +5,7 @@ import { Badge, EmptyState, CardSkeleton } from '../ui/index';
 import Icon from '../ui/Icon';
 import { isPeakHour } from '../../utils/pricing';
 import MapView from './MapView';
+import { CLASS_KEYS, VEHICLE_CLASSES, classOf, isHeavy, supportOf, supportsClass } from '../../config/vehicleClasses';
 
 import { countUnits } from '../../utils/chargers';
 import { modelOf, customerLabelFor } from '../../config/businessModels';
@@ -23,13 +24,17 @@ const SORT_OPTIONS = [
   { id: "availability", label: "Most Available" },
 ];
 
-const FindStations = ({ activeBooking, onViewStation }) => {
+const FindStations = ({ activeBooking, onViewStation, user }) => {
   const [stations,   setStations]   = useState([]);
   const [favorites,  setFavorites]  = useState([]);
   const [loading,    setLoading]    = useState(true);
   const [search,     setSearch]     = useState("");
   const [filters,    setFilters]    = useState({ status: "All", minPrice: "", maxPrice: "", chargerType: "All", favoritesOnly: false });
   const [showFilter, setShowFilter] = useState(false);
+  // Show stations that can actually serve the rider's vehicle. A bus or truck rider starts on
+  // their own class; everyone else starts on "All". Heavy bays are bus/truck-only (rule on the server).
+  const myClass = classOf(user?.car);
+  const [vehicleFilter, setVehicleFilter] = useState(isHeavy(myClass) ? myClass : "All");
   const [sort,       setSort]       = useState("relevance");
   const [favBusy,    setFavBusy]    = useState(null);
   const PAGE_SIZE = 8;
@@ -67,7 +72,8 @@ const FindStations = ({ activeBooking, onViewStation }) => {
       const matchPrice   = (!filters.minPrice || s.price_per_kwh >= parseFloat(filters.minPrice)) && (!filters.maxPrice || s.price_per_kwh <= parseFloat(filters.maxPrice));
       const matchCharger = filters.chargerType === "All" || (s.chargers || []).some(c => c.type === filters.chargerType);
       const matchFav     = !filters.favoritesOnly || favorites.includes(String(s._id));
-      return matchSearch && matchStatus && matchPrice && matchCharger && matchFav;
+      const matchVehicle = vehicleFilter === "All" || supportsClass(s, vehicleFilter);
+      return matchSearch && matchStatus && matchPrice && matchCharger && matchFav && matchVehicle;
     });
 
     if (sort === "price_asc")  list = [...list].sort((a, b) => a.price_per_kwh - b.price_per_kwh);
@@ -76,12 +82,12 @@ const FindStations = ({ activeBooking, onViewStation }) => {
       (b.chargers?.filter(c => c.status === "Available").length || 0) - (a.chargers?.filter(c => c.status === "Available").length || 0)
     );
     return list;
-  }, [stations, search, filters, sort, favorites]);
+  }, [stations, search, filters, sort, favorites, vehicleFilter]);
 
-  useEffect(() => { setPage(1); }, [search, filters, sort]);
+  useEffect(() => { setPage(1); }, [search, filters, sort, vehicleFilter]);
 
-  const clearFilters = () => { setSearch(""); setFilters({ status: "All", minPrice: "", maxPrice: "", chargerType: "All", favoritesOnly: false }); setSort("relevance"); };
-  const activeFilterCount = [filters.status !== "All", filters.minPrice !== "", filters.maxPrice !== "", filters.chargerType !== "All", filters.favoritesOnly].filter(Boolean).length;
+  const clearFilters = () => { setSearch(""); setFilters({ status: "All", minPrice: "", maxPrice: "", chargerType: "All", favoritesOnly: false }); setSort("relevance"); setVehicleFilter("All"); };
+  const activeFilterCount = [filters.status !== "All", filters.minPrice !== "", filters.maxPrice !== "", filters.chargerType !== "All", filters.favoritesOnly, vehicleFilter !== "All"].filter(Boolean).length;
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageStations = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -148,6 +154,15 @@ const FindStations = ({ activeBooking, onViewStation }) => {
                 className="w-full rounded-xl px-3 py-2 text-white text-sm outline-none border"
                 style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
                 <option>All</option><option>Online</option><option>Offline</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 font-medium mb-1.5 block">Vehicle</label>
+              <select value={vehicleFilter} onChange={e => setVehicleFilter(e.target.value)}
+                className="w-full rounded-xl px-3 py-2 text-white text-sm outline-none border"
+                style={{ background: "rgba(24,34,29,1)", borderColor: "rgba(255,255,255,0.1)" }}>
+                <option value="All">All vehicles</option>
+                {CLASS_KEYS.map(k => <option key={k} value={k}>{VEHICLE_CLASSES[k].label}</option>)}
               </select>
             </div>
             <div>
@@ -263,6 +278,10 @@ const FindStations = ({ activeBooking, onViewStation }) => {
                     </p>
                   )}
                   <div className="flex gap-1.5 flex-wrap mb-2">
+                    {supportOf(s).heavyReady && (
+                      <span className="text-xs px-2 py-0.5 rounded-md text-amber-300 border border-amber-400/30" style={{ background: "rgba(245,158,11,0.08)" }}
+                        title={`Up to ${supportOf(s).heavyMaxKw} kW`}>🚌 Bus/Truck bays · {supportOf(s).heavyAvailable}/{supportOf(s).heavyGuns} free</span>
+                    )}
                     {types.map(t => (
                       <span key={t} className="text-xs px-2 py-0.5 rounded-md text-teal-400 border border-teal-400/20"
                         style={{ background: "rgba(167,139,250,0.08)" }}>{t}</span>

@@ -4,6 +4,7 @@ import { api } from '../../api/api';
 import { GlassCard, Btn, Badge, Spinner, EmptyState, Modal } from '../ui/index';
 import { modelOf } from '../../config/businessModels';
 import StatementDetail from '../commercial/StatementDetail';
+import { useEmailComposer, emailToast } from './EmailComposer';
 
 // Admin → Settlements: where "what partners earned" becomes "what was actually
 // paid". Generate statements for a period → review → approve → mark paid with
@@ -56,7 +57,10 @@ const AdminSettlements = () => {
     toast.success(n ? `${n} draft statement${n === 1 ? "" : "s"} created — review and approve them below.` : "Nothing new to settle in that period.");
     load();
   };
-  const act = async (fn) => { setBusy(true); const res = await fn(); setBusy(false); if (!res.ok) { toast.error(res.error || "That didn't work"); return false; } load(); return true; };
+  const compose = useEmailComposer();
+  const act = async (fn) => { setBusy(true); const res = await fn(); setBusy(false); if (!res.ok) { toast.error(res.error || "That didn't work"); return false; } emailToast(res.data?.email); load(); return true; };
+  // Show the draft email first; run the action only if the admin goes ahead.
+  const withMail = async (event, s, extra, title, call) => { const c = await compose({ event, refId: s._id, title, ...extra }); if (!c) return false; return act(() => call(c.email)); };
 
   const shown = filter === "All" ? list : list.filter(s => s.status === filter);
   const direction = (s) => s.netPayable > 0 ? <span className="text-emerald-400">Pay partner {inr(s.netPayable)}</span> : s.netPayable < 0 ? <span className="text-amber-300">Partner pays {inr(s.netPayable)}</span> : <span className="text-slate-400">Nothing due</span>;
@@ -113,7 +117,7 @@ const AdminSettlements = () => {
                     <p className="text-sm font-bold cw-figure">{direction(s)}</p>
                     <div className="flex gap-2 mt-2 justify-end flex-wrap">
                       <Btn variant="ghost" onClick={() => setOpen(s._id)} className="text-xs px-3 py-1.5">View</Btn>
-                      {s.status === "Draft" && <Btn onClick={() => act(() => api.put(`/settlements/${s._id}/approve`, {})).then(ok => ok && toast.success("Approved — the partner can now see it."))} loading={busy} className="text-xs px-3 py-1.5">Approve</Btn>}
+                      {s.status === "Draft" && <Btn onClick={() => withMail("settlement.approved", s, {}, `Approve ${s.number}`, (email) => api.put(`/settlements/${s._id}/approve`, { email })).then(ok => ok && toast.success("Approved — the partner can now see it."))} loading={busy} className="text-xs px-3 py-1.5">Approve</Btn>}
                       {s.status === "Approved" && <Btn onClick={() => { setPayFor(s); setRef(""); }} className="text-xs px-3 py-1.5">Mark paid</Btn>}
                       {["Draft", "Approved", "Disputed"].includes(s.status) && <Btn variant="danger" onClick={() => { setVoidFor(s); setReason(""); }} className="text-xs px-3 py-1.5">Void</Btn>}
                     </div>
@@ -134,7 +138,7 @@ const AdminSettlements = () => {
         <div className="flex gap-3">
           <Btn variant="ghost" onClick={() => setPayFor(null)} className="flex-1">Cancel</Btn>
           <Btn loading={busy} disabled={ref.trim().length < 4} className="flex-1"
-            onClick={() => act(() => api.put(`/settlements/${payFor._id}/pay`, { reference: ref })).then(ok => { if (ok) { toast.success("Marked as paid."); setPayFor(null); } })}>Confirm paid</Btn>
+            onClick={() => withMail("settlement.paid", payFor, { reference: ref }, `Payment confirmation for ${payFor.number}`, (email) => api.put(`/settlements/${payFor._id}/pay`, { reference: ref, email })).then(ok => { if (ok) { toast.success("Marked as paid."); setPayFor(null); } })}>Confirm paid</Btn>
         </div>
       </Modal>
 
@@ -145,7 +149,7 @@ const AdminSettlements = () => {
         <div className="flex gap-3">
           <Btn variant="ghost" onClick={() => setVoidFor(null)} className="flex-1">Keep it</Btn>
           <Btn variant="danger" loading={busy} disabled={reason.trim().length < 5} className="flex-1"
-            onClick={() => act(() => api.put(`/settlements/${voidFor._id}/void`, { reason })).then(ok => { if (ok) { toast.success("Voided."); setVoidFor(null); } })}>Void statement</Btn>
+            onClick={() => withMail("settlement.void", voidFor, { reason }, `Withdraw ${voidFor.number}`, (email) => api.put(`/settlements/${voidFor._id}/void`, { reason, email })).then(ok => { if (ok) { toast.success("Voided."); setVoidFor(null); } })}>Void statement</Btn>
         </div>
       </Modal>
     </div>

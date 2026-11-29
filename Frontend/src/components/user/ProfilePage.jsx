@@ -1,3 +1,4 @@
+import { passwordProblem } from '../../utils/passwordStrength';
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -61,7 +62,7 @@ const ProfilePage = ({ user, onUserUpdate, setActiveView, onLogout }) => {
     setPwdError(''); setPwdSuccess('');
     if (!currentPwd || !newPwd || !confirmPwd) return setPwdError('All fields are required');
     if (newPwd !== confirmPwd) return setPwdError('New passwords do not match');
-    if (newPwd.length < 8) return setPwdError('Password must be at least 8 characters');
+    { const problem = passwordProblem(newPwd); if (problem) return setPwdError(problem); }
     setPwdLoading(true);
     const res = await api.put('/user/password', { currentPassword: currentPwd, newPassword: newPwd });
     if (res.ok) {

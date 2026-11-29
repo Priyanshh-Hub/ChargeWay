@@ -9,17 +9,17 @@ import { MarketingNav, MarketingFooter } from './MarketingChrome';
 // Renders/photography kept in /Frontend (sibling of src/, not inside it, and
 // not in /public) — see the same pattern in Home.jsx. Swap any of these
 // files in place (same filename, same folder) to update the page.
-import aboutHero from '../../../Reference1.png';
-import ctaImage  from '../../../Reference5.png';
-import promiseLogo from '../../../Logo.png';
+import aboutHero from '../../assets/Reference1.webp';
+import ctaImage  from '../../assets/Reference5.webp';
+import promiseLogo from '../../assets/Logo.webp';
 
 // ── Founder / Co-Founder photos ─────────────────────────────────
 // Placeholders live at Frontend/Founder.jpg and Frontend/CoFounder.jpg.
 // Drop in the real headshots later using those exact filenames/paths and
 // this page picks them up automatically — no code changes needed.
-import founderPhoto   from '../../../Founder.jpg';
-import cofounderPhoto from '../../../CoFounder.jpg';
-import cofounder2Photo from '../../../CoFounder2.jpg';
+import founderPhoto   from '../../assets/Founder.webp';
+import cofounderPhoto from '../../assets/CoFounder.webp';
+import cofounder2Photo from '../../assets/CoFounder2.webp';
 
 const VALUES = [
   { icon: "bolt",     title: "Move fast, stay honest",   desc: "We'd rather ship a working beta and tell you exactly what it is than fake a feature to look finished." },

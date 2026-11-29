@@ -59,8 +59,10 @@ router.post("/vehicles", verifyToken, async (req, res) => {
     }
 
     const isFirst = user.cars.length === 0;
+    const { isClass } = require("../utils/vehicleClasses");
     const newCar = {
       ...req.body,
+      category: isClass(req.body.category) ? req.body.category : "car",
       connectorType: req.body.connectorType || "CCS2",
       isFavorite: isFirst, // first vehicle is auto-favorited
       addedAt: new Date(),
@@ -159,8 +161,7 @@ router.put("/password", verifyToken, async (req, res) => {
     const { currentPassword, newPassword } = req.body;
     if (!currentPassword || !newPassword)
       return res.status(400).json({ error: "Both current and new password are required" });
-    if (newPassword.length < 8)
-      return res.status(400).json({ error: "New password must be at least 8 characters" });
+    { const problem = require("../middleware/validate").passwordProblem(newPassword); if (problem) return res.status(400).json({ error: problem }); }
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ error: "User not found" });
     const isMatch = await bcrypt.compare(currentPassword, user.password);
@@ -349,7 +350,9 @@ router.put("/:id/suspend", verifyToken, requireRole("Admin"), async (req, res) =
       actor: req.user, action: user.isActive ? "user.unsuspend" : "user.suspend",
       targetType: "User", targetId: user._id, details: `${user.isActive ? "Unsuspended" : "Suspended"} ${user.name} (${user.email})`,
     });
-    res.json({ user: user.toSafeJSON(), suspended: !user.isActive });
+    const email = await require("../utils/adminMail").notifyByAdminChoice({ actor: req.user, event: user.isActive ? "user.restored" : "user.suspended", to: user.email,
+      choice: req.body?.email, ctx: { name: user.name, reason: req.body?.reason }, related: { type: "User", id: user._id } });
+    res.json({ user: user.toSafeJSON(), suspended: !user.isActive, email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

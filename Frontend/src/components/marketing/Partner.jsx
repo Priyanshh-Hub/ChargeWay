@@ -13,7 +13,7 @@ import ChargerSetupGuide from '../commercial/ChargerSetupGuide';
 // Models that are handled by enquiry (the Independent model is self-serve).
 const ENQUIRY_MODELS = ["franchise", "siteHost", "managed"];
 
-import partnerHero from '../../../Reference2.png';
+import partnerHero from '../../assets/Reference2.webp';
 
 const SITE_TYPES = ["Highway Pitstop", "Retail / Mall", "Office / Workplace", "Fleet Hub", "Residential Society", "Fuel Station", "Other"];
 const INVESTMENT_RANGES = ["Under ₹10L", "₹10L – ₹25L", "₹25L – ₹50L", "₹50L+", "Not sure yet"];

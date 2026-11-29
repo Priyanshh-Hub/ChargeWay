@@ -12,6 +12,8 @@ const NAV = {
     { id: "livesession",  label: "Live Sessions", icon: "battery"   },
     { id: "bookings",     label: "My Bookings",   icon: "booking"   },
     { id: "vehicles",     label: "Vehicles",      icon: "car"       },
+    { id: "tripplanner",  label: "Trip Planner",  icon: "stations"  },
+    { id: "fleethub",     label: "Fleet Hub",     icon: "analytics" },
     { id: "invoices",     label: "Invoices",      icon: "invoices"  },
     { id: "wallet",       label: "Wallet",        icon: "wallet"    },
   ],
@@ -31,6 +33,7 @@ const NAV = {
     { id: "settlements",       label: "Settlements", icon: "wallet"  },
     { id: "fleetPlans",        label: "Plans", icon: "car"     },
     { id: "auditLog",          label: "Audit Log", icon: "invoices"  },
+    { id: "emailLog",          label: "Email log", icon: "invoices"  },
     { id: "platformSettings",  label: "Pricing",   icon: "wallet"    },
   ],
 };

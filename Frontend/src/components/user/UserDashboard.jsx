@@ -8,6 +8,7 @@ import VehicleVisual from '../vehicle/VehicleVisual';
 import Vehicle360Viewer from '../vehicle/Vehicle360Viewer';
 import { isPeakHour, getPricingContext } from '../../utils/pricing';
 import DashboardBanner from './DashboardBanner';
+import ChargingInsights from '../insights/ChargingInsights';
 import PayNowCard from './PayNowCard';
 import Popover from '../ui/Popover';
 import { enqueueCompleteBanner } from '../../utils/dashboardBanner';
@@ -421,20 +422,6 @@ const UserDashboard = ({ user, setActiveView, activeBooking, onCancelBooking }) 
         <BookingTimeline booking={activeBooking} user={user} onCancel={onCancelBooking} onPaid={() => window.dispatchEvent(new Event('cw-bookings-changed'))} setActiveView={setActiveView} />
       )}
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon="booking" iconColor="#818cf8" label="Total Bookings" value={stats.thisMonthCount}
-          delta="All time" deltaColor="text-slate-500" />
-        <StatCard icon="battery" iconColor="#38bdf8" label="Live Sessions" value={stats.liveCount}
-          sub={stats.liveCount > 0 ? "Ongoing" : "None active"} />
-        <StatCard icon="wallet" iconColor="#5EEAD4" label="Total Spent" value={`₹${totalSpent.toFixed(0)}`}
-          delta={stats.spendDelta !== 0 && <>{stats.spendDelta > 0 ? "↑" : "↓"} {Math.abs(stats.spendDelta)}% vs last month</>}
-          deltaColor={stats.spendDelta >= 0 ? "text-green-400" : "text-red-400"} />
-        <StatCard icon="shield" iconColor="#4ade80" label="CO₂ Saved" value={`${((spending?.totals?.energy ?? 0) * 0.82).toFixed(1)} kg`}
-          delta={stats.energyDelta !== 0 && <>{stats.energyDelta > 0 ? "↑" : "↓"} {Math.abs(stats.energyDelta)}% vs last month</>}
-          deltaColor={stats.energyDelta >= 0 ? "text-green-400" : "text-red-400"} />
-      </div>
-
       {/* Live Session + Recent Bookings */}
       {/* One clear next step when nothing is booked, instead of an empty "Live Session" card. */}
       {!liveBooking && (
@@ -528,126 +515,8 @@ const UserDashboard = ({ user, setActiveView, activeBooking, onCancelBooking }) 
         </GlassCard>
       </div>
 
-      {/* Charts only appear once there is history to chart (no empty placeholder cards). */}
-      {bookings.some(b => b.status === "Completed") && (
-        <>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <GlassCard className="p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-card text-white">Monthly Overview</h3>
-            <span className="text-xs text-slate-500 px-2.5 py-1 rounded-lg" style={{ background: "rgba(255,255,255,0.04)" }}>This Month</span>
-          </div>
-          {spending && spending.spending.some(v => v > 0) ? (
-            <ResponsiveContainer width="100%" height={220}>
-              <AreaChart data={spending.months.map((m, i) => ({ month: m, spend: spending.spending[i] }))} margin={{ left: -20, right: 10, top: 10 }}>
-                <defs>
-                  <linearGradient id="cwSpendGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#22E07A" stopOpacity={0.35} />
-                    <stop offset="100%" stopColor="#22E07A" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                <XAxis dataKey="month" tick={{ fill: "#64748b", fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: "#64748b", fontSize: 12 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => [`₹${v}`, "Spent"]} />
-                <Area type="monotone" dataKey="spend" stroke="#22E07A" strokeWidth={2.5} fill="url(#cwSpendGrad)" dot={{ fill: "#22E07A", r: 3 }} activeDot={{ r: 5 }} />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="text-center py-16">
-              <p className="text-slate-500 text-sm">No spending data yet this period.</p>
-            </div>
-          )}
-        </GlassCard>
-
-        <GlassCard className="p-6">
-          <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-            <h3 className="text-card text-white">Spending Overview</h3>
-            <div className="flex rounded-lg p-0.5" style={{ background: "rgba(255,255,255,0.04)" }}>
-              {[{ k: "cost", l: "By Cost Type" }, { k: "network", l: "By Network" }].map(v => (
-                <button key={v.k} onClick={() => { setBreakdownView(v.k); setActiveSlice(null); }}
-                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all"
-                  style={{ background: breakdownView === v.k ? "rgba(34,224,122,0.15)" : "transparent", color: breakdownView === v.k ? "#22E07A" : "#64748b" }}>
-                  {v.l}
-                </button>
-              ))}
-            </div>
-          </div>
-          {breakdown.length === 0 ? (
-            <div className="text-center py-16">
-              <p className="text-slate-500 text-sm">No completed sessions yet.</p>
-            </div>
-          ) : (
-            <div className="flex items-center gap-6 flex-wrap sm:flex-nowrap">
-              <motion.div key={breakdownView} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.35 }}
-                className="relative flex-shrink-0" style={{ width: 160, height: 160 }}
-                onMouseLeave={() => setActiveSlice(null)}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <defs>
-                      {breakdown.map(d => (
-                        <linearGradient key={d.name} id={`slice-${d.name.replace(/\s+/g, '')}`} x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor={d.color} stopOpacity={1} />
-                          <stop offset="100%" stopColor={d.color} stopOpacity={0.65} />
-                        </linearGradient>
-                      ))}
-                    </defs>
-                    <Pie data={breakdown} dataKey="value" nameKey="name" innerRadius={50} outerRadius={78} paddingAngle={3} stroke="none"
-                      isAnimationActive animationDuration={600} animationEasing="ease-out"
-                      onMouseEnter={(_, i) => setActiveSlice(i)}>
-                      {breakdown.map((d, i) => (
-                        <Cell key={d.name} fill={`url(#slice-${d.name.replace(/\s+/g, '')})`}
-                          style={{
-                            filter: activeSlice === i ? `drop-shadow(0 0 8px ${d.color}99)` : "none",
-                            transform: activeSlice === i ? "scale(1.045)" : "scale(1)",
-                            transformOrigin: "center",
-                            transition: "transform 0.2s ease, filter 0.2s ease",
-                            cursor: "pointer",
-                          }} />
-                      ))}
-                    </Pie>
-                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => [`₹${v.toFixed(0)}`, ""]} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <AnimatePresence mode="wait">
-                    {activeSlice != null && breakdown[activeSlice] ? (
-                      <motion.div key={breakdown[activeSlice].name} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }} className="text-center px-2">
-                        <p className="text-lg font-black text-white cw-figure">₹{breakdown[activeSlice].value.toFixed(0)}</p>
-                        <p className="text-[10px] text-slate-400 truncate max-w-[110px]">{breakdown[activeSlice].name}</p>
-                      </motion.div>
-                    ) : (
-                      <motion.div key="total" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }} className="text-center">
-                        <p className="text-xl font-black text-white cw-figure">₹{breakdown.reduce((s, d) => s + d.value, 0).toFixed(0)}</p>
-                        <p className="text-xs text-slate-500">Total</p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </motion.div>
-              <div className="space-y-2.5 flex-1 min-w-[140px]">
-                {breakdown.map((d, i) => {
-                  const sum = breakdown.reduce((s, x) => s + x.value, 0) || 1;
-                  return (
-                    <motion.div key={d.name} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.25, delay: i * 0.06 }}
-                      onMouseEnter={() => setActiveSlice(i)} onMouseLeave={() => setActiveSlice(null)}
-                      className="flex items-center justify-between gap-3 rounded-lg px-1.5 py-1 -mx-1.5 transition-colors cursor-default"
-                      style={{ background: activeSlice === i ? "rgba(255,255,255,0.05)" : "transparent" }}>
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 transition-transform" style={{ background: d.color, transform: activeSlice === i ? "scale(1.3)" : "scale(1)" }} />
-                        <span className="text-sm text-slate-300">{d.name}</span>
-                      </div>
-                      <span className="text-sm font-semibold text-white">₹{d.value.toFixed(0)} <span className="text-slate-500">({Math.round((d.value / sum) * 100)}%)</span></span>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </GlassCard>
-      </div>
-        </>
-      )}
+      {/* Charging insights: energy, spend, savings, habits */}
+      <ChargingInsights setActiveView={setActiveView} />
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
+import { EmailComposerProvider } from './components/admin/EmailComposer';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Toaster, toast } from 'react-hot-toast';
 
@@ -35,6 +36,8 @@ const WalletPage      = lazy(() => import('./components/user/WalletPage'));
 const SupportPage     = lazy(() => import('./components/user/SupportPage'));
 
 // ── Vehicle ──────────────────────────────────────────────────
+const FleetHub = lazy(() => import('./components/fleet/FleetHub'));
+const TripPlanner = lazy(() => import('./components/fleet/TripPlanner'));
 const VehicleManager = lazy(() => import('./components/vehicle/VehicleManager'));
 
 // ── Stations ─────────────────────────────────────────────────
@@ -51,7 +54,7 @@ const Legal = lazy(() => import('./components/marketing/Legal'));
 const BlogIndex = lazy(() => import('./components/marketing/Blog').then(m => ({ default: m.BlogIndex })));
 const BlogPost = lazy(() => import('./components/marketing/Blog').then(m => ({ default: m.BlogPost })));
 const PartnerHome = lazy(() => import('./components/partner/PartnerDashboards'));
-const ManagerAnalytics = lazy(() => import('./components/manager/ManagerAnalytics'));
+const ManagerAnalytics = lazy(() => import('./components/insights/ManagerInsights'));
 
 // ── Admin ────────────────────────────────────────────────────
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard'));
@@ -66,7 +69,8 @@ const AdminFleetPlans = lazy(() => import('./components/admin/AdminFleetPlans'))
 const AdminAgreements = lazy(() => import('./components/admin/AdminAgreements'));
 const FleetOptimizer = lazy(() => import('./components/manager/FleetOptimizer'));
 const AdminPlatformSettings = lazy(() => import('./components/admin/AdminPlatformSettings'));
-const AnalyticsView  = lazy(() => import('./components/admin/AnalyticsView'));
+const AnalyticsView  = lazy(() => import('./components/insights/AdminInsights'));
+const AdminEmailLog  = lazy(() => import('./components/admin/AdminEmailLog'));
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -80,6 +84,8 @@ const VIEW_TO_PATH = {
   livesession:   "/live-session",
   bookings:      "/bookings",
   vehicles:      "/vehicles",
+  fleethub:      "/fleet",
+  tripplanner:   "/trip-planner",
   invoices:      "/invoices",
   wallet:        "/wallet",
   profile:       "/profile",
@@ -89,6 +95,7 @@ const VIEW_TO_PATH = {
   adminStations: "/admin/stations",
   franchiseLeads: "/admin/franchise-leads",
   auditLog: "/admin/audit-log",
+  emailLog: "/admin/email-log",
   settlements: "/admin/settlements",
   agreements: "/admin/agreements",
   fleetPlans: "/admin/fleet-plans",
@@ -111,6 +118,19 @@ function StationDetailRoute({ user, onConfirmBooking, activeBooking }) {
   return (
     <StationLayout stationId={stationId} onBack={() => navigate("/stations")}
       user={user} onConfirmBooking={onConfirmBooking} activeBooking={activeBooking} />
+  );
+}
+
+// Shown while the session is being restored. If the API is asleep (free hosting) this can
+// take a while, so say so instead of leaving people staring at a spinner.
+function RestoringSpinner() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t); }, []);
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-6 text-center">
+      <Spinner text="Preparing your charging experience..." />
+      {slow && <p className="text-sm text-slate-400 max-w-sm">The server is waking up after being idle — this first load can take up to a minute. Thanks for waiting.</p>}
+    </div>
   );
 }
 
@@ -260,7 +280,7 @@ function AppRoutes() {
   // allowedRoles=null means "any authenticated role"
   const protectedPage = (element, allowedRoles = null) => {
     if (restoringSession) {
-      return <div className="min-h-screen flex items-center justify-center"><Spinner text="Preparing your charging experience..." /></div>;
+      return <RestoringSpinner />;
     }
     if (!currentUser) return <Navigate to="/login" replace />;
     if (needsCarSetup && location.pathname !== "/car-setup") return <Navigate to="/car-setup" replace />;
@@ -286,7 +306,7 @@ function AppRoutes() {
   };
 
   if (restoringSession) {
-    return <div className="min-h-screen flex items-center justify-center"><Spinner text="Preparing your charging experience..." /></div>;
+    return <RestoringSpinner />;
   }
 
   if (showAnim) return <WelcomeAnimation user={currentUser} totals={animTotals} onComplete={handleAnimDone} />;
@@ -322,19 +342,22 @@ function AppRoutes() {
       } />
 
       <Route path="/dashboard"     element={protectedPage(dashboardForRole())} />
-      <Route path="/stations"      element={protectedPage(<FindStations activeBooking={activeBooking} onViewStation={s => navigate(`/stations/${s._id}`)} />, ["User"])} />
+      <Route path="/stations"      element={protectedPage(<FindStations user={currentUser} activeBooking={activeBooking} onViewStation={s => navigate(`/stations/${s._id}`)} />, ["User"])} />
       <Route path="/stations/:stationId" element={protectedPage(<StationDetailRoute user={currentUser} onConfirmBooking={handleConfirmBooking} activeBooking={activeBooking} />, ["User"])} />
       <Route path="/live-session"  element={protectedPage(<LiveSessionPage user={currentUser} onCancelBooking={handleCancelBooking} setActiveView={navTo} />, ["User"])} />
       <Route path="/bookings"      element={protectedPage(<BookingsPage user={currentUser} />, ["User"])} />
       <Route path="/vehicles"      element={protectedPage(<VehicleManager onUserUpdated={handleUserUpdate} />, ["User"])} />
+      <Route path="/fleet"          element={protectedPage(<FleetHub user={currentUser} />, ["User"])} />
+      <Route path="/trip-planner"   element={protectedPage(<TripPlanner user={currentUser} />, ["User"])} />
       <Route path="/invoices"      element={protectedPage(<InvoicesPage user={currentUser} />, ["User"])} />
       <Route path="/wallet"        element={protectedPage(<WalletPage user={currentUser} onUserUpdate={handleUserUpdate} />, ["User"])} />
       <Route path="/support"       element={protectedPage(<SupportPage user={currentUser} />)} />
       <Route path="/profile"       element={protectedPage(<ProfilePage user={currentUser} onUserUpdate={handleUserUpdate} setActiveView={navTo} onLogout={handleLogout} />)} />
       <Route path="/analytics"     element={protectedPage(
-        currentUser?.role === "Station Manager" ? <ManagerAnalytics user={currentUser} /> : <AnalyticsView isAdmin={currentUser?.role === "Admin"} user={currentUser} />,
+        currentUser?.role === "Station Manager" ? <ManagerAnalytics user={currentUser} /> : <AnalyticsView setActiveView={navTo} />,
         ["Station Manager", "Admin"]
       )} />
+      <Route path="/admin/email-log" element={protectedPage(<AdminEmailLog />, ["Admin"])} />
       <Route path="/admin/users"    element={protectedPage(<AdminUsers />, ["Admin"])} />
       <Route path="/admin/stations" element={protectedPage(<AdminStations />, ["Admin"])} />
       <Route path="/admin/platform-settings" element={protectedPage(<AdminPlatformSettings />, ["Admin"])} />
@@ -360,7 +383,7 @@ export default function App() {
     <BrowserRouter>
       <div className="text-white min-h-screen" style={{ fontFamily: "inherit" }}>
         <AnimatedBackground />
-        <div className="relative z-10"><AppRoutes /></div>
+        <div className="relative z-10"><EmailComposerProvider><AppRoutes /></EmailComposerProvider></div>
         <Toaster
           position="top-right"
           toastOptions={{

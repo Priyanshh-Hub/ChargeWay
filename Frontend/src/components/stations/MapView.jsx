@@ -13,10 +13,14 @@ const TILES = [
   { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", opts: { attribution: "© OpenStreetMap contributors", maxZoom: 19 } },
 ];
 
-const MapView = ({ stations, onSelectStation }) => {
+const MapView = ({ stations, onSelectStation, height = 380 }) => {
   const mapRef         = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersRef     = useRef([]);
+  const selectRef      = useRef(onSelectStation);
+  const fitKeyRef      = useRef("");
+  const [tilesFailed, setTilesFailed] = useState(false);
+  selectRef.current = onSelectStation;   // always call the latest handler without re-drawing every marker
   const [ready, setReady] = useState(false);
 
   useEffect(() => { setReady(true); }, []);
@@ -31,7 +35,10 @@ const MapView = ({ stations, onSelectStation }) => {
       const t = TILES[tileIdx];
       const layer = L.tileLayer(t.url, t.opts).addTo(map);
       layer.on("tileerror", () => {
-        if (++errors === 4 && tileIdx < TILES.length - 1) { map.removeLayer(layer); tileIdx++; errors = 0; addTiles(); }
+        if (++errors === 4) {
+          if (tileIdx < TILES.length - 1) { map.removeLayer(layer); tileIdx++; errors = 0; addTiles(); }
+          else setTilesFailed(true);
+        }
       });
     };
     addTiles();
@@ -91,7 +98,7 @@ const MapView = ({ stations, onSelectStation }) => {
       marker.on("popupopen", () => {
         setTimeout(() => {
           const btn = document.getElementById(`goto-${s._id}`);
-          if (btn) btn.onclick = () => { map.closePopup(); onSelectStation(s); };
+          if (btn) btn.onclick = () => { map.closePopup(); selectRef.current?.(s); };
         }, 50);
       });
 
@@ -99,7 +106,9 @@ const MapView = ({ stations, onSelectStation }) => {
     });
 
     // If we have valid stations, fit map to show all markers
-    if (validStations.length > 0) {
+    const fitKey = validStations.map(v => v._id).join(",");
+    if (validStations.length > 0 && fitKey !== fitKeyRef.current) {
+      fitKeyRef.current = fitKey;
       try {
         const group = L.featureGroup(markersRef.current);
         map.fitBounds(group.getBounds().pad(0.2), { maxZoom: 13 });
@@ -107,7 +116,7 @@ const MapView = ({ stations, onSelectStation }) => {
         // fallback — keep current view
       }
     }
-  }, [ready, stations, onSelectStation]);
+  }, [ready, stations]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -121,13 +130,18 @@ const MapView = ({ stations, onSelectStation }) => {
   }, []);
 
   return (
-    <div className="relative rounded-2xl overflow-hidden border border-white/10" style={{ height: 380 }}>
+    <div className="relative rounded-2xl overflow-hidden border border-white/10" style={{ height, isolation: "isolate" }}>
       {!ready && (
         <div className="absolute inset-0 flex items-center justify-center z-10" style={{ background: "rgba(9,16,13,0.9)" }}>
           <Spinner text="Loading map..." />
         </div>
       )}
-      <div ref={mapRef} className="w-full h-full" />
+      <div ref={mapRef} className="w-full h-full" style={{ minHeight: 240, background: "#0b1210" }} />
+      {tilesFailed && (
+        <div className="absolute bottom-2 left-2 right-2 z-[500] rounded-lg px-3 py-2 text-xs text-amber-200" style={{ background: "rgba(0,0,0,0.75)" }}>
+          Map tiles couldn't load (blocked network or ad-blocker). Stations are still listed below.
+        </div>
+      )}
       <style>{`
         .cw-popup .leaflet-popup-content-wrapper { background: transparent; border: none; box-shadow: none; padding: 0; }
         .cw-popup .leaflet-popup-content { margin: 0; }

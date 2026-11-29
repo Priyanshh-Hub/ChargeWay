@@ -7,7 +7,7 @@ import { MarketingNav, MarketingFooter } from './MarketingChrome';
 import { Wrap, Reveal, PageHero, SectionTitle, BetaNote, Faq, SupportBlock, GREEN } from './Shared';
 import { FLEET_PLANS, STATION_PLANS } from '../../config/siteConfig';
 import { BUSINESS_MODELS, MODEL_KEYS } from '../../config/businessModels';
-import imgHero from '../../../Reference4.png';
+import imgHero from '../../assets/Reference4.webp';
 
 const PlanCards = ({ plans, onPick, cols }) => (
   <div className={`grid gap-5 ${cols}`}>

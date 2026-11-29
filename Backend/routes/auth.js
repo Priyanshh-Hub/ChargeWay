@@ -11,6 +11,8 @@ const email = require("../utils/email");
 const googleAuth = require("../utils/googleAuth");
 const logger = require("../utils/logger");
 const { createNotification } = require("../utils/notify");
+const { verifyProof } = require("./emailOtp");
+const { autoMail } = require("../utils/adminMail");
 
 const router = express.Router();
 
@@ -43,6 +45,13 @@ router.post("/register", validate(registerSchema), async (req, res) => {
       stationPricePerKwh, stationFacilities, stationChargerSpecs,
     } = req.body;
 
+    // The address must have been proven with a code first (POST /auth/send-otp + /verify-otp).
+    const otpRequired = String(process.env.REQUIRE_EMAIL_OTP || "true").toLowerCase() !== "false";
+    const emailVerifiedByOtp = verifyProof(req.body.emailProof, emailAddr);
+    if (otpRequired && !emailVerifiedByOtp) {
+      return res.status(400).json({ error: "Please verify your email with the code we send you before creating your account.", code: "EMAIL_NOT_VERIFIED" });
+    }
+
     const existing = await User.findOne({ email: emailAddr.toLowerCase().trim() });
     if (existing) return res.status(409).json({ error: "An account with this email already exists.", code: "EMAIL_EXISTS" });
 
@@ -51,7 +60,7 @@ router.post("/register", validate(registerSchema), async (req, res) => {
 
     const user = new User({
       name, email: emailAddr, phone, password, role: role || "User",
-      isVerified: false, verifyToken: verifyTokenValue, verifyTokenExpires,
+      isVerified: emailVerifiedByOtp, verifyToken: emailVerifiedByOtp ? null : verifyTokenValue, verifyTokenExpires: emailVerifiedByOtp ? null : verifyTokenExpires,
     });
     await user.save();
 
@@ -109,8 +118,13 @@ router.post("/register", validate(registerSchema), async (req, res) => {
     // Sends a real email when SMTP_* is configured; otherwise logs to
     // console and returns the link in the response (dev-only), same
     // fallback behaviour as before.
-    const { sent, verifyUrl } = await email.sendVerificationEmail(user, verifyTokenValue);
+    let sent = true, verifyUrl = null;
+    if (!emailVerifiedByOtp) ({ sent, verifyUrl } = await email.sendVerificationEmail(user, verifyTokenValue));
     if (!sent && isDev) logger.info(`Verification link for ${user.email}: ${verifyUrl}`);
+
+    // Friendly follow-up mails (never block or fail the sign-up).
+    if (station) autoMail({ event: "partner.application_received", to: user.email, ctx: { name: user.name, stationName: station.name }, related: { type: "Station", id: station._id } });
+    else autoMail({ event: "welcome", to: user.email, ctx: { name: user.name }, related: { type: "User", id: user._id } });
 
     res.status(201).json({
       token,
@@ -374,7 +388,7 @@ router.post("/bootstrap-admin", async (req, res) => {
     }
 
     const { name, email: emailAddr, password } = req.body;
-    if (!name?.trim() || !emailAddr?.trim() || !password || password.length < 8) {
+    if (!name?.trim() || !emailAddr?.trim() || !password || require("../middleware/validate").passwordProblem(password)) {
       return res.status(400).json({ error: "Name, email, and a password of at least 8 characters are required." });
     }
 

@@ -11,15 +11,15 @@ import { PARTNERS, PARTNERS_ARE_PLACEHOLDER } from '../../config/siteConfig';
 
 // Brand imagery lives in /Frontend and is imported so Vite bundles it.
 // Swap a file in place (same filename) to update it site-wide.
-import imgHero      from '../../../Background.png';
-import imgUnit      from '../../../Background2.png';
-import imgRow       from '../../../Reference2.png';
-import imgPlug      from '../../../Reference1.png';
-import imgCanopy    from '../../../Reference3.png';
-import imgPartner   from '../../../Reference4.png';
-import imgFranchise from '../../../Reference5.png';
-import imgSkyline   from '../../../Reference.png';
-import imgBrand     from '../../../Logo.png';
+import imgHero      from '../../assets/Background.webp';
+import imgUnit      from '../../assets/Background2.webp';
+import imgRow       from '../../assets/Reference2.webp';
+import imgPlug      from '../../assets/Reference1.webp';
+import imgCanopy    from '../../assets/Reference3.webp';
+import imgPartner   from '../../assets/Reference4.webp';
+import imgFranchise from '../../assets/Reference5.webp';
+import imgSkyline   from '../../assets/Reference.webp';
+import imgBrand     from '../../assets/Logo.webp';
 
 const GREEN = "#22E07A";
 

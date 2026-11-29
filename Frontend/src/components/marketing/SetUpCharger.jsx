@@ -4,7 +4,7 @@ import { Btn } from '../ui/index';
 import usePageMeta from '../../hooks/usePageMeta';
 import { MarketingNav, MarketingFooter } from './MarketingChrome';
 import { Wrap, Reveal, PageHero, SectionTitle, BetaNote, SupportBlock, GREEN } from './Shared';
-import imgHero from '../../../Reference3.png';
+import imgHero from '../../assets/Reference3.webp';
 
 // Guidance only: a simple rule-of-thumb advisor, not an engineering design.
 // It maps "how long do cars stay?" and "how much spare power?" to a charger class and a business model.

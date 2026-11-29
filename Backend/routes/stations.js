@@ -89,6 +89,7 @@ router.get("/partner-applications", verifyToken, requireRole("Admin"), async (re
 // PUT /api/stations/:id/approve — Admin only. Flips a Partner application
 // live: approvalStatus -> Approved, status -> Online (so it's immediately
 // bookable, matching what a manager would expect after approval).
+const { notifyByAdminChoice } = require("../utils/adminMail");
 router.put("/:id/approve", verifyToken, requireRole("Admin"), async (req, res) => {
   try {
     const station = await Station.findById(req.params.id);
@@ -109,7 +110,10 @@ router.put("/:id/approve", verifyToken, requireRole("Admin"), async (req, res) =
       createNotification(station.managerId, "partner_application_approved", `Great news — "${station.name}" has been approved and is now live on ChargeWay.`);
     }
 
-    res.json({ message: "Station approved and is now live.", station });
+    const mgr = station.managerId ? await User.findById(station.managerId).select("name email").lean() : null;
+    const email = await notifyByAdminChoice({ actor: req.user, event: "station.approved", to: mgr?.email, choice: req.body?.email,
+      ctx: { name: mgr?.name, stationName: station.name }, related: { type: "Station", id: station._id } });
+    res.json({ message: "Station approved and is now live.", station, email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -139,7 +143,10 @@ router.put("/:id/reject", verifyToken, requireRole("Admin"), async (req, res) =>
       createNotification(station.managerId, "partner_application_rejected", `Your application for "${station.name}" needs changes: ${reason.trim()}`);
     }
 
-    res.json({ message: "Station application rejected.", station });
+    const mgr = station.managerId ? await User.findById(station.managerId).select("name email").lean() : null;
+    const email = await notifyByAdminChoice({ actor: req.user, event: "station.rejected", to: mgr?.email, choice: req.body?.email,
+      ctx: { name: mgr?.name, stationName: station.name, reason: reason.trim() }, related: { type: "Station", id: station._id } });
+    res.json({ message: "Station application rejected.", station, email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -299,6 +306,7 @@ router.post("/:id/chargers", verifyToken, requireRole("Station Manager", "Admin"
     const built = buildPorts([{
       type: req.body.type || "DC Fast", power: req.body.power,
       count: req.body.count, gunsPerCharger: req.body.gunsPerCharger, connectorType: req.body.connectorType,
+      vehicleClasses: req.body.vehicleClasses, bayType: req.body.bayType,
     }], station.chargers);
     if (built.error) return res.status(400).json({ error: built.error });
     const added = built.ports;
@@ -433,6 +441,12 @@ router.put("/:id/settings", verifyToken, requireRole("Station Manager", "Admin")
       }
     }
 
+    if (req.body.price_per_kwh_heavy !== undefined) {
+      const hp = Number(req.body.price_per_kwh_heavy);
+      if (!Number.isFinite(hp) || hp < 0) return res.status(400).json({ error: "Heavy-vehicle price must be 0 (same as cars) or a positive number." });
+      station.price_per_kwh_heavy = hp;
+    }
+    if (req.body.heavyAccess !== undefined) station.heavyAccess = require("../utils/vehicleClasses").sanitiseHeavyAccess(req.body.heavyAccess);
     if (price_per_kwh !== undefined) {
       if (isNaN(price_per_kwh) || price_per_kwh <= 0)
         return res.status(400).json({ error: "Price must be a positive number" });
@@ -485,6 +499,8 @@ router.put("/:id/edit", verifyToken, requireRole("Admin"), async (req, res) => {
     if (lat           !== undefined) station.lat           = parseFloat(lat);
     if (lng           !== undefined) station.lng           = parseFloat(lng);
     if (price_per_kwh !== undefined) station.price_per_kwh = parseFloat(price_per_kwh);
+    if (req.body.price_per_kwh_heavy !== undefined && Number(req.body.price_per_kwh_heavy) >= 0) station.price_per_kwh_heavy = Number(req.body.price_per_kwh_heavy);
+    if (req.body.heavyAccess !== undefined) station.heavyAccess = require("../utils/vehicleClasses").sanitiseHeavyAccess(req.body.heavyAccess);
     if (facilities    !== undefined) station.facilities    = facilities;
     if (status        !== undefined) station.status        = status;
     if (businessModel !== undefined) {

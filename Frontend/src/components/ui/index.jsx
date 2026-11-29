@@ -125,7 +125,7 @@ export const Checkbox = ({ checked, onChange, label, error, id }) => (
 // ── Password Input (show/hide + caps lock + strength meter) ──
 export const PasswordInput = ({
   label, value, onChange, error, placeholder, required, autoComplete = "off",
-  showStrength = false, showRules = false, id,
+  showStrength = false, showRules = false, id, onBlur,
 }) => {
   const [visible, setVisible] = useState(false);
   const [capsOn, setCapsOn] = useState(false);
@@ -157,7 +157,7 @@ export const PasswordInput = ({
           className="w-full rounded-xl pl-4 pr-11 py-2.5 text-white text-sm outline-none transition-all border"
           style={{ background: "rgba(255,255,255,0.05)", borderColor: error ? "rgba(248,113,113,0.5)" : "rgba(255,255,255,0.1)" }}
           onFocus={e => { e.target.style.borderColor = "rgba(34,224,122,0.5)"; e.target.style.boxShadow = "0 0 0 3px rgba(34,224,122,0.1)"; }}
-          onBlur={e => { e.target.style.borderColor = error ? "rgba(248,113,113,0.5)" : "rgba(255,255,255,0.1)"; e.target.style.boxShadow = "none"; setCapsOn(false); }}
+          onBlur={e => { e.target.style.borderColor = error ? "rgba(248,113,113,0.5)" : "rgba(255,255,255,0.1)"; e.target.style.boxShadow = "none"; setCapsOn(false); if (onBlur) onBlur(e); }}
         />
         <button
           type="button"
@@ -183,11 +183,11 @@ export const PasswordInput = ({
             </div>
             <span className="text-xs font-medium" style={{ color: strength.color }}>{strength.label}</span>
           </div>
-          {showRules && strength.unmet.length > 0 && (
-            <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5">
-              {strength.unmet.map(r => (
-                <li key={r.id} className="text-xs text-slate-500 flex items-center gap-1">
-                  <span className="w-1 h-1 rounded-full bg-slate-600 flex-shrink-0" />{r.label}
+          {showRules && (
+            <ul className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5" aria-label="Password requirements">
+              {strength.rules.map(r => (
+                <li key={r.id} className={`text-xs flex items-center gap-1.5 ${r.ok ? "text-green-400" : r.required ? "text-red-300" : "text-slate-500"}`}>
+                  <span aria-hidden="true" className="w-3 text-center">{r.ok ? "✓" : r.required ? "✗" : "•"}</span>{r.label}
                 </li>
               ))}
             </ul>

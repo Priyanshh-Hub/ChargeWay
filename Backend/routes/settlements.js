@@ -90,6 +90,12 @@ router.get("/:id", verifyToken, requireRole("Admin", "Station Manager"), async (
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+const { notifyByAdminChoice } = require("../utils/adminMail");
+const mailPartner = async (req, s, event, extra = {}) => {
+  const User = require("../models/User");
+  const u = s.partnerUserId ? await User.findById(s.partnerUserId).select("name email").lean() : null;
+  return notifyByAdminChoice({ actor: req.user, event, to: u?.email, choice: req.body?.email, ctx: { name: u?.name, number: s.number, stationName: s.stationName, summary: describe(s), ...extra }, related: { type: "Settlement", id: s._id } });
+};
 const notifyPartner = (s, text) => s.partnerUserId && createNotification(s.partnerUserId, "settlement", text, null);
 
 // PUT /api/settlements/:id/approve — Draft → Approved (Admin)
@@ -100,7 +106,8 @@ router.put("/:id/approve", verifyToken, requireRole("Admin"), async (req, res) =
     s.status = "Approved"; s.approvedAt = new Date(); s.approvedBy = req.user.id; await s.save();
     await logAudit({ actor: req.user, action: "settlement.approve", targetType: "Settlement", targetId: s._id, details: `${s.number}: ${describe(s)}` });
     await notifyPartner(s, `Statement ${s.number} for ${s.stationName} is ready: ${describe(s)}.`);
-    res.json({ settlement: s });
+    const email = await mailPartner(req, s, "settlement.approved");
+    res.json({ settlement: s, email });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -116,7 +123,8 @@ router.put("/:id/pay", verifyToken, requireRole("Admin"), async (req, res) => {
     s.paidBy = req.user.id; s.paymentReference = ref; s.paymentNote = String(req.body.note || "").slice(0, 300); await s.save();
     await logAudit({ actor: req.user, action: "settlement.pay", targetType: "Settlement", targetId: s._id, details: `${s.number} settled, ref ${ref}: ${describe(s)}` });
     await notifyPartner(s, `Statement ${s.number} is settled (reference ${ref}): ${describe(s)}.`);
-    res.json({ settlement: s });
+    const email = await mailPartner(req, s, "settlement.paid", { reference: ref });
+    res.json({ settlement: s, email });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -131,7 +139,8 @@ router.put("/:id/void", verifyToken, requireRole("Admin"), async (req, res) => {
     s.status = "Void"; s.voidReason = reason; s.voidedAt = new Date(); await s.save();
     await logAudit({ actor: req.user, action: "settlement.void", targetType: "Settlement", targetId: s._id, details: `${s.number} voided: ${reason}` });
     if (s.approvedAt) await notifyPartner(s, `Statement ${s.number} was withdrawn and will be re-issued. Reason: ${reason}`);
-    res.json({ settlement: s });
+    const email = s.approvedAt ? await mailPartner(req, s, "settlement.void", { reason }) : { sent: false, skipped: true, reason: "never_issued" };
+    res.json({ settlement: s, email });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

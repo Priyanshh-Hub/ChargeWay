@@ -18,7 +18,12 @@ const CarSchema = new mongoose.Schema({
   // SOMETHING here (even clearly labeled, even a dropdown instead of a
   // slider) kept reading as a live/authoritative number it was never
   // meant to be. Fully removed rather than reworked again.
-  connectorType: { type: String, default: "CCS2" },   // CCS2 | Type2 | CHAdeMO | GB/T
+  connectorType: { type: String, default: "CCS2" },   // CCS2 | Type2 | CHAdeMO | GB/T | MCS
+  // Vehicle class — car | van | bus | truck. WITHOUT this field Mongoose silently
+  // dropped `category`, so every saved bus/truck came back as a car and could never
+  // reach a heavy bay.
+  category:      { type: String, enum: ["car", "van", "bus", "truck"], default: "car" },
+  maxChargeKw:   { type: Number, default: null },
   isFavorite:    { type: Boolean, default: false },
   addedAt:       { type: Date, default: Date.now },
 });

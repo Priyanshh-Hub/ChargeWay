@@ -123,7 +123,10 @@ router.put("/:id/activate", verifyToken, requireRole("Admin"), async (req, res) 
     createNotification(agreement.partnerId, "partner_application_approved",
       `Your revenue-share agreement for ${agreement.stationId?.name} is now active — you keep ${Math.round(agreement.partnerPct * 100)}% of energy revenue.`);
 
-    res.json({ agreement, message: "Agreement activated." });
+    const partner = await require("../models/User").findById(agreement.partnerId).select("name email").lean();
+    const email = await require("../utils/adminMail").notifyByAdminChoice({ actor: req.user, event: "agreement.activated", to: partner?.email, choice: req.body?.email,
+      ctx: { name: partner?.name, stationName: agreement.stationId?.name, partnerPct: agreement.partnerPct }, related: { type: "Agreement", id: agreement._id } });
+    res.json({ agreement, message: "Agreement activated.", email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -146,7 +149,10 @@ router.put("/:id/terminate", verifyToken, requireRole("Admin"), async (req, res)
     await agreement.save();
 
     await logAudit({ actor: req.user, action: "agreement.terminate", targetType: "RevenueShareAgreement", targetId: agreement._id, details: `Terminated agreement for ${agreement.stationId?.name}: ${reason.trim()}` });
-    res.json({ agreement, message: "Agreement terminated." });
+    const partner = await require("../models/User").findById(agreement.partnerId).select("name email").lean();
+    const email = await require("../utils/adminMail").notifyByAdminChoice({ actor: req.user, event: "agreement.terminated", to: partner?.email, choice: req.body?.email,
+      ctx: { name: partner?.name, stationName: agreement.stationId?.name, reason: reason.trim() }, related: { type: "Agreement", id: agreement._id } });
+    res.json({ agreement, message: "Agreement terminated.", email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

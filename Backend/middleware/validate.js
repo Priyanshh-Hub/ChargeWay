@@ -22,11 +22,25 @@ function validate(schema) {
   };
 }
 
+// ONE password rule for the whole app (register, reset, change, invitation).
+// Keep Frontend/src/utils/passwordStrength.js in step with this.
+const PASSWORD_RULE_TEXT = "Password must be at least 8 characters and include an uppercase letter and a lowercase letter.";
+function passwordProblem(pw) {
+  const p = String(pw ?? "");
+  if (p.length < 8) return "Password must be at least 8 characters.";
+  if (p.length > 128) return "Password must be 128 characters or fewer.";
+  if (!/[a-z]/.test(p)) return "Password needs at least one lowercase letter.";
+  if (!/[A-Z]/.test(p)) return "Password needs at least one uppercase letter.";
+  return null;
+}
+const passwordSchema = z.string().superRefine((p, ctx) => { const m = passwordProblem(p); if (m) ctx.addIssue({ code: "custom", message: m }); });
+
 const registerSchema = z.object({
   name: z.string().trim().min(1, "Name is required."),
   email: z.string().trim().email("Enter a valid email address."),
   phone: z.string().trim().optional().or(z.literal("")),
-  password: z.string().min(8, "Password must be at least 8 characters."),
+  password: passwordSchema,
+  emailProof: z.string().optional(),   // from POST /auth/verify-otp
   // Public registration must never allow self-assigning Admin — that's a
   // real privilege-escalation path if the role field is trusted as-is.
   // Admin accounts are created only via seeding/direct DB action, never
@@ -75,7 +89,7 @@ const forgotPasswordSchema = z.object({
 
 const resetPasswordSchema = z.object({
   token: z.string().min(1, "Reset token is required."),
-  newPassword: z.string().min(8, "Password must be at least 8 characters."),
+  newPassword: passwordSchema,
 });
 
 const googleAuthSchema = z.object({
@@ -88,6 +102,7 @@ const googleAuthSchema = z.object({
 
 module.exports = {
   validate,
+  passwordProblem, PASSWORD_RULE_TEXT, passwordSchema,
   registerSchema,
   loginSchema,
   forgotPasswordSchema,

@@ -5,8 +5,8 @@ import usePageMeta from '../../hooks/usePageMeta';
 import { MarketingNav, MarketingFooter } from './MarketingChrome';
 import { Wrap, Reveal, Photo, PageHero, SectionTitle, Faq, SupportBlock, GREEN } from './Shared';
 import { RIDER_FAQ, CHARGER_TYPES } from '../../config/siteConfig';
-import imgHero from '../../../Reference2.png';
-import imgPlug from '../../../Reference1.png';
+import imgHero from '../../assets/Reference2.webp';
+import imgPlug from '../../assets/Reference1.webp';
 
 const STEPS = [
   ["Find a station", "Open the map, pick a station and check its connectors, price and free chargers."],
