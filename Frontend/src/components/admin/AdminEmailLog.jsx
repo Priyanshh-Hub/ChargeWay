@@ -25,7 +25,7 @@ const AdminEmailLog = () => {
     if (!r.ok) return toast.error(r.error || "Test failed");
     const bad = [r.data.otp, r.data.updates].filter(x => !x.delivered);
     if (bad.length) toast.error(`Test failed: ${bad[0].error || "not delivered"}`, { duration: 8000 });
-    else if (!r.data.channel.reachesRecipient) toast(`Both Formspree forms accepted the test, so check ${r.data.to}. Users are NOT emailed until you set up SMTP.`, { icon: "⚠️", duration: 9000 });
+    else if (!r.data.channel.reachesRecipient) toast(`Both Formspree forms accepted the test, so check ${r.data.to}. Users are NOT emailed until you set up Brevo.`, { icon: "⚠️", duration: 9000 });
     else toast.success(`Test emails sent to ${r.data.to}`);
     load();
   };
@@ -44,7 +44,7 @@ const AdminEmailLog = () => {
           <div className="text-sm">
             <p className="text-white font-semibold">{status.reachesRecipient ? "Emails reach recipients' inboxes" : "Users are not being emailed yet"}</p>
             <p className="text-slate-400 mt-1">{status.note}</p>
-            <p className="text-slate-500 text-xs mt-2">Channel: {status.smtp ? "SMTP (direct to recipient)" : "Formspree only (delivers to you, the form owner)"}. {log.failedLast7Days > 0 && <span className="text-red-400">{log.failedLast7Days} failed in the last 7 days.</span>}</p>
+            <p className="text-slate-500 text-xs mt-2">Channel: {status.smtp ? "Direct email (Brevo / SMTP)" : "Formspree only (delivers to you, the form owner)"}. {log.failedLast7Days > 0 && <span className="text-red-400">{log.failedLast7Days} failed in the last 7 days.</span>}</p>
           </div>
         </div>
       </GlassCard>

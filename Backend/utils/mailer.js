@@ -1,8 +1,10 @@
 /**
  * One place that sends email, whatever the channel.
  *
- *  1. SMTP (optional, free options: Brevo 300/day, Gmail app-password 500/day).
- *     The ONLY channel that can reach an arbitrary recipient on a free setup.
+ *  1. Brevo HTTP API (BREVO_API_KEY): free 300/day, no domain needed, works over HTTPS port 443,
+ *     so it works on Render's FREE plan (which BLOCKS SMTP ports 25/465/587).
+ *  1b. SMTP (SMTP_*): works on paid hosts / your own PC only.
+ *     Brevo or SMTP are the channels that can reach an arbitrary recipient.
  *  2. Formspree. A Formspree form emails the FORM OWNER (you). It can email the
  *     person who filled the form in only with the paid "Auto Response" plugin
  *     (Professional plan), and the free plan allows 50 submissions / month.
@@ -39,6 +41,30 @@ function getTransporter() {
   return transporter;
 }
 const smtpConfigured = () => !!getTransporter();
+const brevoConfigured = () => !!(process.env.BREVO_API_KEY && (process.env.BREVO_SENDER_EMAIL || process.env.EMAIL_FROM));
+const directConfigured = () => brevoConfigured() || smtpConfigured();
+
+function parseFrom() {
+  const email = (process.env.BREVO_SENDER_EMAIL || "").trim();
+  if (email) return { name: process.env.BREVO_SENDER_NAME || "ChargeWay", email };
+  const m = String(process.env.EMAIL_FROM || "").match(/^\s*(?:"?([^"<]*)"?\s*)?<([^>]+)>\s*$/);
+  return m ? { name: (m[1] || "ChargeWay").trim() || "ChargeWay", email: m[2].trim() } : { name: "ChargeWay", email: String(process.env.EMAIL_FROM || "").trim() };
+}
+
+async function sendViaBrevo({ to, subject, text, html }) {
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST", signal: ctrl.signal,
+      headers: { "api-key": process.env.BREVO_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ sender: parseFrom(), to: [{ email: to }], subject, htmlContent: html, textContent: text }),
+    });
+    if (res.ok) return { ok: true };
+    let d = {}; try { d = await res.json(); } catch { /* empty */ }
+    return { ok: false, error: `Brevo: ${d.message || res.status}` };
+  } catch (err) { return { ok: false, error: err?.name === "AbortError" ? "Brevo timed out" : `Brevo: ${err?.message || "unreachable"}` }; }
+  finally { clearTimeout(timer); }
+}
 
 const escapeHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -93,6 +119,16 @@ async function deliver({ to, subject, text, html, form = "updates", fields = {} 
   const formPayload = () => ({ email: to, _replyto: to, _subject: subject, subject, message: text, ...fields });
   let smtpError = null;
 
+  if (brevoConfigured()) {
+    const b = await sendViaBrevo({ to, subject, text, html });
+    if (b.ok) {
+      if (flag(process.env.FORMSPREE_COPY)) postToFormspree(url, formPayload()).catch(() => {});
+      return { delivered: true, channel: "brevo", toRecipient: true };
+    }
+    smtpError = b.error;
+    logger.error({ err: b.error }, "Brevo send failed");
+  }
+
   if (smtpConfigured()) {
     try {
       await getTransporter().sendMail({ from: fromAddress(), to, subject, text, html });
@@ -130,4 +166,4 @@ async function sendEmail({ to, subject, text, kind = "auto", event, form, bigCod
   return result;
 }
 
-module.exports = { sendEmail, deliver, smtpConfigured, textToHtml, brandedHtml, escapeHtml, appUrl, flag, OTP_FORM, UPDATES_FORM };
+module.exports = { sendEmail, deliver, smtpConfigured, brevoConfigured, directConfigured, textToHtml, brandedHtml, escapeHtml, appUrl, flag, OTP_FORM, UPDATES_FORM };

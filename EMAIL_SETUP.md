@@ -9,7 +9,21 @@ On Formspree's **free plan a form only emails the form owner (you)**. Emailing t
 ("Auto Response") is a paid Professional feature, and the free quota is 50 submissions a month.
 So with Formspree alone, **your users will not receive their OTP or their update emails**.
 
-## The free fix: add SMTP (Formspree stays as the fallback)
+## The free fix for Render: Brevo web API (Formspree stays as the fallback)
+
+**Render's FREE plan blocks SMTP ports 25/465/587 (since Sept 2025), so Gmail/SMTP will NOT work there.** Use Brevo's HTTPS API instead:
+
+1. brevo.com -> sign up (free) -> **Senders, Domains & Dedicated IPs -> Senders -> add your email and verify it** (click the link Brevo emails you).
+2. **SMTP & API -> API keys -> Generate a new API key**; copy it.
+3. On Render -> Environment add:
+       BREVO_API_KEY=<the key>
+       BREVO_SENDER_EMAIL=<your verified sender email>
+       APP_URL=https://chargewayev.vercel.app
+4. Save; Render restarts. Admin -> Email log -> Send test emails to me.
+
+(SMTP variables below only work on a paid Render plan or on your own PC.)
+
+## SMTP alternative (paid hosting / local only)
 Pick one and set the 4-5 variables on Render (Environment tab). No domain is needed.
 
 **Gmail (about 500/day)**: Google Account -> Security -> 2-Step Verification ON -> "App passwords" -> create one.

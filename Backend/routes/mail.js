@@ -6,7 +6,7 @@ const User = require("../models/User");
 const Station = require("../models/Station");
 const FranchiseLead = require("../models/FranchiseLead");
 const { buildDraft, EVENTS } = require("../utils/emailDrafts");
-const { sendEmail, smtpConfigured, flag, OTP_FORM, UPDATES_FORM } = require("../utils/mailer");
+const { sendEmail, directConfigured, brevoConfigured, flag, OTP_FORM, UPDATES_FORM } = require("../utils/mailer");
 
 const router = express.Router();
 const admin = [verifyToken, requireRole("Admin")];
@@ -68,14 +68,14 @@ router.get("/draft", ...admin, async (req, res) => {
 });
 
 function channelInfo() {
-  const smtp = smtpConfigured();
+  const smtp = directConfigured();
   return {
     smtp,
     formspree: true,
     reachesRecipient: smtp || flag(process.env.FORMSPREE_AUTOREPLY),
-    note: smtp ? "Emails go straight to the recipient's inbox."
+    note: smtp ? `Emails go straight to the recipient's inbox (${brevoConfigured() ? "Brevo" : "SMTP"}).`
       : flag(process.env.FORMSPREE_AUTOREPLY) ? "Sent through Formspree with Auto Response to the recipient."
-      : "No SMTP set up: messages go to your Formspree inbox, and the recipient is NOT emailed. See the setup guide.",
+      : "No Brevo/SMTP set up: messages go to your Formspree inbox, and the recipient is NOT emailed. See EMAIL_SETUP.md.",
   };
 }
 

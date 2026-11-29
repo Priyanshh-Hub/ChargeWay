@@ -25,7 +25,7 @@ export function emailToast(email) {
   if (!email || email.reason === "admin_skipped" || email.reason === "unchanged" || email.reason === "never_issued") return;
   if (email.reason === "no_recipient") return toast("No email address on file, so nothing was emailed.", { icon: "✉️" });
   if (email.sent && email.toRecipient) return toast.success("Email sent.");
-  if (email.sent && !email.toRecipient) return toast("Saved to your Formspree inbox, but NOT delivered to the recipient (no SMTP set up). See Email log.", { icon: "⚠️", duration: 7000 });
+  if (email.sent && !email.toRecipient) return toast("Saved to your Formspree inbox, but NOT delivered to the recipient (Brevo not set up). See Email log.", { icon: "⚠️", duration: 7000 });
   toast.error(`Email failed to send${email.error ? `: ${email.error}` : "."} See Email log.`, { duration: 7000 });
 }
 

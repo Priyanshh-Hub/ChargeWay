@@ -11,6 +11,10 @@ services:
         value: production
       - key: TZ
         value: Asia/Kolkata
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
